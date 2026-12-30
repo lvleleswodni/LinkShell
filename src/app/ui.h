@@ -44,7 +44,10 @@ void LvAddCol(HWND lv, const wchar_t* text, int width, int index);
 std::vector<std::wstring> LvGetSelected(HWND lv);
 
 // —— 页面业务 ——
-void PgLinkRun(HWND hMain);
+// 根据已添加源与目标目录，自动显示/隐藏可创建的链接类型按钮。
+void UpdateLinkButtons(HWND hMain);
+// 创建链接：type 0=硬链接，1=目录联接，2=符号链接。
+void PgLinkRun(HWND hMain, int type);
 void PgCloneRun(HWND hMain);
 void PgInspectLoad(HWND hMain);
 void PgInspectApply(HWND hMain);

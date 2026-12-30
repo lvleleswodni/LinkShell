@@ -21,20 +21,6 @@ void FillCombo(HWND combo, const wchar_t* const* items, int count, int sel) {
     SendMessageW(combo, CB_SETCURSEL, sel, 0);
 }
 
-// 取盘符根对应的卷设备名（\\?\Volume{GUID} 形式）
-std::wstring GetVolumeDeviceName(const std::wstring& path) {
-    std::wstring disp = ls::ToDisplayPath(path);
-    std::wstring root;
-    if (disp.size() >= 2 && disp[1] == L':')
-        root = disp.substr(0, 3);
-    else
-        return disp;
-    wchar_t vol[MAX_PATH] = {0};
-    if (GetVolumeNameForVolumeMountPointW(root.c_str(), vol, MAX_PATH))
-        return vol;
-    return root;
-}
-
 // 从 ListView 读取全部路径。
 std::vector<std::wstring> LvGetAll(HWND lv) {
     std::vector<std::wstring> out;
@@ -90,10 +76,7 @@ void InitPageControls(HWND hMain) {
     ListView_SetExtendedListViewStyle(lv2, LVS_EX_FULLROWSELECT);
     LvAddCol(lv2, L"硬链接兄弟路径", 410, 0);
 
-    // 第 1 页类型组合框。
-    static const wchar_t* linkTypes[] = {
-        L"硬链接", L"目录联接", L"符号链接", L"卷挂载点", L"替换已有链接目标", L"复制已有链接"};
-    FillCombo(GetDlgItem(p0, IDC_LINK_TYPE), linkTypes, 6, 0);
+    // 第 1 页。
     CheckDlgButton(p0, IDC_LINK_AUTORENAME, BST_CHECKED);
     CheckDlgButton(p0, IDC_LINK_RELATIVE, BST_CHECKED);
 
@@ -109,11 +92,45 @@ void InitPageControls(HWND hMain) {
 
     // 第 4 页。
     SetDlgItemTextW(p3, IDC_SET_INSTALLDIR, ls::Config::GetInstallDir().c_str());
+
+    // 初始化第 1 页创建按钮状态（初始隐藏）。
+    UpdateLinkButtons(hMain);
 }
 
 // —— 第 1 页：创建链接 ——
 
-void PgLinkRun(HWND hMain) {
+// 根据已添加源与目标目录，自动显示/隐藏可创建的链接类型按钮。
+void UpdateLinkButtons(HWND hMain) {
+    if (g_ui.busy) return;
+    HWND p0 = g_ui.hPages[0];
+    if (!p0) return;
+    HWND lv = GetDlgItem(p0, IDC_LINK_LIST);
+    std::vector<std::wstring> sources = LvGetAll(lv);
+    std::wstring dest = GetEditText(p0, IDC_LINK_DEST);
+
+    bool hasFile = false, hasDir = false, allHardOk = true;
+    for (auto& s : sources) {
+        if (ls::IsFile(s)) {
+            hasFile = true;
+            if (dest.empty() || !ls::IsSameVolume(s, dest) || !ls::SupportsHardlink(s))
+                allHardOk = false;
+        } else if (ls::IsDirectory(s)) {
+            hasDir = true;
+        }
+    }
+    bool hasSource = hasFile || hasDir;
+    bool hasDest = !dest.empty();
+
+    bool symOk = hasSource && hasDest;
+    bool junOk = hasDir && !hasFile && hasDest;
+    bool hardOk = hasFile && !hasDir && hasDest && allHardOk;
+
+    ShowWindow(GetDlgItem(p0, IDC_LINK_BTN_HARD), hardOk ? SW_SHOW : SW_HIDE);
+    ShowWindow(GetDlgItem(p0, IDC_LINK_BTN_JUNC), junOk ? SW_SHOW : SW_HIDE);
+    ShowWindow(GetDlgItem(p0, IDC_LINK_BTN_SYM), symOk ? SW_SHOW : SW_HIDE);
+}
+
+void PgLinkRun(HWND hMain, int type) {
     if (g_ui.busy) return;
     HWND p0 = g_ui.hPages[0];
     HWND lv = GetDlgItem(p0, IDC_LINK_LIST);
@@ -127,8 +144,6 @@ void PgLinkRun(HWND hMain) {
         MessageBoxW(hMain, L"请指定目标目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
         return;
     }
-    int type = (int)SendMessageW(GetDlgItem(p0, IDC_LINK_TYPE), CB_GETCURSEL, 0, 0);
-    if (type < 0) type = 0;
     std::wstring name = GetEditText(p0, IDC_LINK_NAME);
     bool autoRename = IsDlgButtonChecked(p0, IDC_LINK_AUTORENAME) == BST_CHECKED;
     bool relative = IsDlgButtonChecked(p0, IDC_LINK_RELATIVE) == BST_CHECKED;
@@ -147,9 +162,6 @@ void PgLinkRun(HWND hMain) {
             case 0: r = ls::CreateHardlink(src, dst, opt); break;
             case 1: r = ls::CreateJunction(src, dst, opt); break;
             case 2: r = ls::CreateSymlink(src, dst, opt.relativeSymlink, opt); break;
-            case 3: r = ls::CreateMountPoint(GetVolumeDeviceName(src), dst, opt); break;
-            case 4: r = ls::ReplaceLinkTarget(src, dst); break;
-            case 5: r = ls::CopyReparsePoint(src, dst, opt); break;
             default: return L"未知链接类型";
             }
             if (!r.ok) return r.error;

@@ -27,22 +27,17 @@
 #define IDC_LINK_LIST       1101
 #define IDC_LINK_ADD_FILE   1102
 #define IDC_LINK_ADD_DIR    1103
-#define IDC_LINK_ADD_VOL    1104
 #define IDC_LINK_REMOVE     1105
 #define IDC_LINK_CLEAR      1106
 #define IDC_LINK_DEST       1107
 #define IDC_LINK_BROWSE     1108
 #define IDC_LINK_NAME       1109
-#define IDC_LINK_TYPE_HARD  1110
-#define IDC_LINK_TYPE_JUNC  1111
-#define IDC_LINK_TYPE_SYM   1112
-#define IDC_LINK_TYPE_MOUNT 1113
-#define IDC_LINK_TYPE_REPL  1114
-#define IDC_LINK_TYPE_COPY  1115
 #define IDC_LINK_AUTORENAME 1116
 #define IDC_LINK_RELATIVE   1117
 #define IDC_LINK_RUN        1118
-#define IDC_LINK_TYPE       1119
+#define IDC_LINK_BTN_HARD   1120
+#define IDC_LINK_BTN_JUNC   1121
+#define IDC_LINK_BTN_SYM    1122
 
 // —— 第 2 页：克隆与智能同步 ——
 #define IDC_CLONE_LIST      1201

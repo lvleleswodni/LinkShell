@@ -41,7 +41,9 @@ void UiSetProgress(double fraction) {
 void UiSetBusy(bool busy) {
     EnableWindow(GetDlgItem(g_ui.hMain, IDC_BTN_CANCEL), busy);
     // 禁用各页执行按钮。
-    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_RUN), !busy);
+    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_BTN_HARD), !busy);
+    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_BTN_JUNC), !busy);
+    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_BTN_SYM), !busy);
     EnableWindow(GetDlgItem(g_ui.hPages[1], IDC_CLONE_RUN), !busy);
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_INSTALL), !busy);
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_UNINSTALL), !busy);
@@ -157,6 +159,7 @@ static INT_PTR CALLBACK PageDlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_COMMAND:
     case WM_NOTIFY:
+    case WM_DROPFILES:
         return SendMessageW(GetParent(hDlg), msg, wp, lp);
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLORDLG:
@@ -205,6 +208,8 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         for (int i = 0; i < 4; ++i) {
             g_ui.hPages[i] = CreateDialogParamW(inst, MAKEINTRESOURCEW(pageIds[i]), hDlg,
                                                 PageDlgProc, 0);
+            // 子页面覆盖在主窗口之上，需分别注册拖放接收。
+            if (g_ui.hPages[i]) DragAcceptFiles(g_ui.hPages[i], TRUE);
         }
 
         // 定位页面到 Tab 内容区。
@@ -240,13 +245,34 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
         // 仅在“创建链接”和“克隆与智能同步”页接收拖入，其他页面忽略。
         if (g_ui.curPage == 0 || g_ui.curPage == 1) {
-            HWND lv = (g_ui.curPage == 0) ? GetDlgItem(g_ui.hPages[0], IDC_LINK_LIST)
-                                          : GetDlgItem(g_ui.hPages[1], IDC_CLONE_LIST);
-            for (UINT i = 0; i < n; ++i) {
-                wchar_t buf[MAX_PATH * 4];
-                DragQueryFileW(drop, i, buf, MAX_PATH * 4);
-                LvAdd(lv, buf, ls::IsDirectory(buf) ? L"目录" : L"文件");
+            HWND page = g_ui.hPages[g_ui.curPage];
+            // 判断拖放落点是否在目标目录输入框内。
+            POINT pt;
+            DragQueryPoint(drop, &pt);
+            ClientToScreen(page, &pt);
+            HWND destEdit = GetDlgItem(page, g_ui.curPage == 0 ? IDC_LINK_DEST : IDC_CLONE_DEST);
+            RECT rcEdit;
+            GetWindowRect(destEdit, &rcEdit);
+            bool onDest = PtInRect(&rcEdit, pt) != FALSE;
+
+            if (onDest) {
+                // 拖到目标目录框：取第一个拖入项，若是文件夹则填入目标目录。
+                if (n > 0) {
+                    wchar_t buf[MAX_PATH * 4];
+                    DragQueryFileW(drop, 0, buf, MAX_PATH * 4);
+                    if (ls::IsDirectory(buf))
+                        SetDlgItemTextW(page, g_ui.curPage == 0 ? IDC_LINK_DEST : IDC_CLONE_DEST,
+                                        ls::TrimTrailingSlash(buf).c_str());
+                }
+            } else {
+                HWND lv = GetDlgItem(page, g_ui.curPage == 0 ? IDC_LINK_LIST : IDC_CLONE_LIST);
+                for (UINT i = 0; i < n; ++i) {
+                    wchar_t buf[MAX_PATH * 4];
+                    DragQueryFileW(drop, i, buf, MAX_PATH * 4);
+                    LvAdd(lv, buf, ls::IsDirectory(buf) ? L"目录" : L"文件");
+                }
             }
+            if (g_ui.curPage == 0) UpdateLinkButtons(hDlg);
         }
         DragFinish(drop);
         return TRUE;
@@ -272,34 +298,46 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         // —— 第 1 页：创建链接 ——
         case IDC_LINK_ADD_FILE: {
             for (auto& f : PickFiles(hDlg)) LvAdd(linkLv, f, L"文件");
+            UpdateLinkButtons(hDlg);
             return TRUE;
         }
         case IDC_LINK_ADD_DIR: {
-            std::wstring d = PickFolder(hDlg, L"选择要链接的目录");
+            std::wstring d = PickFolder(hDlg, L"选择要链接的文件夹");
             if (!d.empty()) LvAdd(linkLv, d, L"目录");
-            return TRUE;
-        }
-        case IDC_LINK_ADD_VOL: {
-            std::wstring v = PickFolder(hDlg, L"选择要挂载的卷（展开“此电脑”选择卷根目录）");
-            if (!v.empty()) LvAdd(linkLv, v, L"卷");
+            UpdateLinkButtons(hDlg);
             return TRUE;
         }
         case IDC_LINK_REMOVE: {
             int i = -1;
             while ((i = ListView_GetNextItem(linkLv, i, LVNI_SELECTED)) != -1)
                 ListView_DeleteItem(linkLv, i);
+            UpdateLinkButtons(hDlg);
             return TRUE;
         }
         case IDC_LINK_CLEAR:
             LvClear(linkLv);
+            UpdateLinkButtons(hDlg);
             return TRUE;
         case IDC_LINK_BROWSE: {
             std::wstring d = PickFolder(hDlg, L"选择目标目录");
             if (!d.empty()) SetDlgItemTextW(g_ui.hPages[0], IDC_LINK_DEST, d.c_str());
+            UpdateLinkButtons(hDlg);
             return TRUE;
         }
-        case IDC_LINK_RUN:
-            PgLinkRun(hDlg);
+        case IDC_LINK_DEST:
+            if (HIWORD(wp) == EN_CHANGE) {
+                UpdateLinkButtons(hDlg);
+                return TRUE;
+            }
+            return FALSE;
+        case IDC_LINK_BTN_HARD:
+            PgLinkRun(hDlg, 0);
+            return TRUE;
+        case IDC_LINK_BTN_JUNC:
+            PgLinkRun(hDlg, 1);
+            return TRUE;
+        case IDC_LINK_BTN_SYM:
+            PgLinkRun(hDlg, 2);
             return TRUE;
 
         // —— 第 2 页：克隆与智能同步 ——
