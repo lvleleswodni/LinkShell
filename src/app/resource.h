@@ -6,6 +6,7 @@
 #define IDD_PAGE_CLONE      103
 #define IDD_PAGE_INSPECT    104
 #define IDD_PAGE_SETTINGS   105
+#define IDD_PAGE_HELP       106
 
 #define IDC_STATIC          -1
 
@@ -67,3 +68,6 @@
 #define IDC_SET_INSTALL     1416
 #define IDC_SET_UNINSTALL   1417
 #define IDC_SET_RESTART     1418
+
+// —— 第 5 页：使用说明 ——
+#define IDC_HELP_TEXT       1501

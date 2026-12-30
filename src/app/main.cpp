@@ -250,7 +250,7 @@ static INT_PTR CALLBACK PageDlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
 
 static void SwitchPage(HWND hDlg, int page) {
     g_ui.curPage = page;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         ShowWindow(g_ui.hPages[i], i == page ? SW_SHOW : SW_HIDE);
     }
 }
@@ -264,18 +264,19 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
 
         // 插入标签。
         const wchar_t* titles[] = {L"创建链接", L"克隆与智能同步", L"链接检查与属性",
-                                   L"外壳集成"};
-        for (int i = 0; i < 4; ++i) {
+                                   L"外壳集成", L"使用说明"};
+        for (int i = 0; i < 5; ++i) {
             TCITEMW ti;
             ti.mask = TCIF_TEXT;
             ti.pszText = (LPWSTR)titles[i];
             TabCtrl_InsertItem(g_ui.hTab, i, &ti);
         }
 
-        // 创建 4 个子页面。
-        int pageIds[4] = {IDD_PAGE_LINK, IDD_PAGE_CLONE, IDD_PAGE_INSPECT, IDD_PAGE_SETTINGS};
+        // 创建 5 个子页面。
+        int pageIds[5] = {IDD_PAGE_LINK, IDD_PAGE_CLONE, IDD_PAGE_INSPECT, IDD_PAGE_SETTINGS,
+                          IDD_PAGE_HELP};
         HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(hDlg, GWLP_HINSTANCE);
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             g_ui.hPages[i] = CreateDialogParamW(inst, MAKEINTRESOURCEW(pageIds[i]), hDlg,
                                                 PageDlgProc, 0);
         }
@@ -285,7 +286,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         GetClientRect(g_ui.hTab, &rc);
         TabCtrl_AdjustRect(g_ui.hTab, FALSE, &rc);
         MapWindowPoints(g_ui.hTab, hDlg, (LPPOINT)&rc, 2);
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             SetWindowPos(g_ui.hPages[i], HWND_TOP, rc.left, rc.top,
                          rc.right - rc.left, rc.bottom - rc.top,
                          SWP_HIDEWINDOW);

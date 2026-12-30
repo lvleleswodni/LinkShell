@@ -13,7 +13,7 @@
 // 全局 UI 状态。
 struct UiState {
     HWND hMain = nullptr;
-    HWND hPages[4] = {nullptr, nullptr, nullptr, nullptr};
+    HWND hPages[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     HWND hTab = nullptr;
     HWND hProgress = nullptr;
     HWND hStatus = nullptr;
