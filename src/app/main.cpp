@@ -208,7 +208,9 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         InitPageControls(hDlg);
         SwitchPage(hDlg, 0);
         UiStatus(L"就绪");
-        return TRUE;
+        // 启动时不把焦点放到“退出”等按钮上。
+        SetFocus(hDlg);
+        return FALSE;
     }
 
     case WM_NOTIFY: {
@@ -338,6 +340,11 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
 
         // —— 第 4 页：设置与集成 ——
+        case IDC_SET_BROWSE: {
+            std::wstring d = PickFolder(hDlg, L"选择安装目录");
+            if (!d.empty()) SetDlgItemTextW(g_ui.hPages[3], IDC_SET_INSTALLDIR, d.c_str());
+            return TRUE;
+        }
         case IDC_SET_INSTALL:
             PgSettingsInstall(hDlg);
             return TRUE;

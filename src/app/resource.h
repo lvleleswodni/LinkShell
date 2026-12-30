@@ -80,6 +80,7 @@
 
 // —— 第 4 页：设置与集成 ——
 #define IDC_SET_INSTALLDIR  1410
+#define IDC_SET_BROWSE      1411
 #define IDC_SET_INSTALL     1416
 #define IDC_SET_UNINSTALL   1417
 #define IDC_SET_RESTART     1418

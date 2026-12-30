@@ -97,14 +97,14 @@ STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPSIBLINGS
 EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
 BEGIN
-    GROUPBOX        "资源管理器右键菜单", IDC_STATIC, 4, 4, 412, 88
+    GROUPBOX        "资源管理器右键菜单", IDC_STATIC, 4, 4, 412, 68
     LTEXT           "安装目录", IDC_STATIC, 10, 25, 44, 10
-    EDITTEXT        IDC_SET_INSTALLDIR, 58, 22, 348, 14, ES_AUTOHSCROLL
-    LTEXT           "安装范围：本机所有用户", IDC_STATIC, 10, 45, 200, 10
-    PUSHBUTTON      "安装 / 更新", IDC_SET_INSTALL, 10, 64, 62, 14
-    PUSHBUTTON      "卸载", IDC_SET_UNINSTALL, 78, 64, 46, 14
-    PUSHBUTTON      "重启资源管理器", IDC_SET_RESTART, 130, 64, 84, 14
-    LTEXT           "安装后可在右键菜单中拾取和创建链接。", IDC_STATIC, 222, 66, 190, 10, SS_LEFT
+    EDITTEXT        IDC_SET_INSTALLDIR, 58, 22, 296, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "浏览...", IDC_SET_BROWSE, 360, 22, 46, 14
+    PUSHBUTTON      "安装 / 更新", IDC_SET_INSTALL, 10, 48, 62, 14
+    PUSHBUTTON      "卸载", IDC_SET_UNINSTALL, 78, 48, 46, 14
+    PUSHBUTTON      "重启资源管理器", IDC_SET_RESTART, 130, 48, 84, 14
+    LTEXT           "安装后可在右键菜单中拾取和创建链接。", IDC_STATIC, 222, 50, 190, 10, SS_LEFT
 END
 
 1 VERSIONINFO
