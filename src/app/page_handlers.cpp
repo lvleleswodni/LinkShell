@@ -292,33 +292,66 @@ void PgInspectOpen(HWND hMain) {
 
 namespace {
 
-// 安装/卸载 Shell 扩展：解压内嵌 DLL 并调用其自注册。
+// 直接清理 Shell 扩展注册项（不依赖扩展 DLL，避免 DLL 被资源管理器占用时卸载失败）。
+void UnregisterShellExtRegistry() {
+    const wchar_t* keys[] = {
+        L"Software\\Classes\\CLSID\\{2B4A7C1E-5D3F-4E8B-9A2C-1F6E8D4B7A90}",
+        L"Software\\Classes\\*\\shellex\\ContextMenuHandlers\\LinkShell",
+        L"Software\\Classes\\Directory\\shellex\\ContextMenuHandlers\\LinkShell",
+        L"Software\\Classes\\Directory\\Background\\shellex\\ContextMenuHandlers\\LinkShell",
+        L"Software\\Classes\\Drive\\shellex\\ContextMenuHandlers\\LinkShell"};
+    for (auto k : keys) RegDeleteTreeW(HKEY_CURRENT_USER, k);
+    HKEY h;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\LinkShell", 0, KEY_SET_VALUE, &h) == ERROR_SUCCESS) {
+        RegDeleteValueW(h, L"PickedSources");
+        RegCloseKey(h);
+    }
+}
+
+// 安装/卸载 Shell 扩展。
 std::wstring DoShellExt(HWND hMain, bool install) {
     HWND p3 = g_ui.hPages[3];
     std::wstring dir = GetEditText(p3, IDC_SET_INSTALLDIR);
     if (dir.empty()) dir = ls::Config::GetInstallDir();
     ls::CreateDirectoryRecursive(dir);
 
+    if (!install) {
+        // 卸载只需清理注册项，不读取或覆盖已安装的 DLL。
+        UnregisterShellExtRegistry();
+        ls::Config::SetString(L"InstallDir", dir);
+        ls::Config::SetBool(L"Logging", IsDlgButtonChecked(p3, IDC_SET_LOGGING) == BST_CHECKED);
+        ls::Log::SetEnabled(ls::Config::GetBool(L"Logging", false));
+        return std::wstring();
+    }
+
     // 安装时记录主程序路径，并复制一份到扩展目录，供右键菜单按需静默提权调用。
     wchar_t selfPath[MAX_PATH] = {0};
     if (GetModuleFileNameW(nullptr, selfPath, MAX_PATH)) {
         ls::Config::SetString(L"AppPath", selfPath);
-        if (install) {
-            std::wstring dstExe = ls::JoinPath(dir, L"LinkShell.exe");
-            if (_wcsicmp(selfPath, dstExe.c_str()) != 0)
-                CopyFileW(selfPath, dstExe.c_str(), FALSE);
-        }
+        std::wstring dstExe = ls::JoinPath(dir, L"LinkShell.exe");
+        if (_wcsicmp(selfPath, dstExe.c_str()) != 0)
+            CopyFileW(selfPath, dstExe.c_str(), FALSE);
     }
 
-    std::wstring dll = ls::JoinPath(dir, L"LinkShellExt.dll");
-    if (!LzmaResource::ExtractRcDataToFile(nullptr, IDR_SHELL_EXT_DLL_LZMA, dll)) {
-        return L"无法解压 Shell 扩展组件（DLL 资源缺失）";
+    // 若默认 DLL 被资源管理器占用，则换用备用文件名写入并注册，无需先重启资源管理器。
+    std::wstring dll;
+    bool extracted = false;
+    for (int i = 1; i <= 8; ++i) {
+        std::wstring name = (i == 1) ? L"LinkShellExt.dll"
+                                     : (L"LinkShellExt_" + std::to_wstring(i) + L".dll");
+        std::wstring cand = ls::JoinPath(dir, name);
+        if (LzmaResource::ExtractRcDataToFile(nullptr, IDR_SHELL_EXT_DLL_LZMA, cand)) {
+            dll = cand;
+            extracted = true;
+            break;
+        }
     }
+    if (!extracted) return L"无法写入 Shell 扩展组件，请重启资源管理器后重试";
 
     HMODULE mod = LoadLibraryW(dll.c_str());
     if (!mod) return L"无法加载 Shell 扩展 DLL";
     using RegFn = HRESULT(WINAPI*)();
-    FARPROC proc = GetProcAddress(mod, install ? "DllRegisterServer" : "DllUnregisterServer");
+    FARPROC proc = GetProcAddress(mod, "DllRegisterServer");
     if (!proc) {
         FreeLibrary(mod);
         return L"DLL 缺少自注册导出";
@@ -326,6 +359,12 @@ std::wstring DoShellExt(HWND hMain, bool install) {
     HRESULT hr = ((RegFn)proc)();
     FreeLibrary(mod);
     if (FAILED(hr)) return L"注册 Shell 扩展失败";
+
+    // 尽量清理未使用的备用 DLL。
+    for (int i = 2; i <= 8; ++i) {
+        std::wstring old = ls::JoinPath(dir, L"LinkShellExt_" + std::to_wstring(i) + L".dll");
+        if (_wcsicmp(old.c_str(), dll.c_str()) != 0) DeleteFileW(old.c_str());
+    }
 
     // 保存设置。
     ls::Config::SetString(L"InstallDir", dir);
