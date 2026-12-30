@@ -262,6 +262,15 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         g_ui.hTab = GetDlgItem(hDlg, IDC_TAB);
         g_ui.hLog = GetDlgItem(hDlg, IDC_LOG);
 
+        // 设置窗口图标，按系统 DPI 选择合适尺寸。
+        HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(hDlg, GWLP_HINSTANCE);
+        HICON icoSmall = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                           GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
+        HICON icoBig = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                         GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
+        if (icoSmall) SendMessageW(hDlg, WM_SETICON, ICON_SMALL, (LPARAM)icoSmall);
+        if (icoBig) SendMessageW(hDlg, WM_SETICON, ICON_BIG, (LPARAM)icoBig);
+
         // 插入标签。
         const wchar_t* titles[] = {L"创建链接", L"克隆与智能同步", L"链接检查与属性",
                                    L"外壳集成", L"使用说明"};
@@ -275,7 +284,6 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         // 创建 5 个子页面。
         int pageIds[5] = {IDD_PAGE_LINK, IDD_PAGE_CLONE, IDD_PAGE_INSPECT, IDD_PAGE_SETTINGS,
                           IDD_PAGE_HELP};
-        HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(hDlg, GWLP_HINSTANCE);
         for (int i = 0; i < 5; ++i) {
             g_ui.hPages[i] = CreateDialogParamW(inst, MAKEINTRESOURCEW(pageIds[i]), hDlg,
                                                 PageDlgProc, 0);
