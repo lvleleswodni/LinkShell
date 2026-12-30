@@ -295,6 +295,11 @@ void InitPageControls(HWND hMain) {
 
     // 第 4 页。
     SetDlgItemTextW(p3, IDC_SET_INSTALLDIR, ls::Config::GetInstallDir().c_str());
+    SetDlgItemTextW(p3, IDC_SET_LINK_GITHUB,
+                    L"项目地址：<a href=\"https://github.com/lvleleswodni/LinkShell\">"
+                    L"https://github.com/lvleleswodni/LinkShell</a>");
+    SetDlgItemTextW(p3, IDC_SET_LINK_SITE,
+                    L"个人网站：<a href=\"https://lvlele.top\">https://lvlele.top</a>");
 
     // 第 5 页。
     if (g_ui.hPages[4])

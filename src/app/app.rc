@@ -100,8 +100,8 @@ BEGIN
     GROUPBOX        "关于", IDC_STATIC, 4, 90, 312, 78
     LTEXT           "LinkShell 由吕了了制作，是开源软件，基于 MIT 许可证发布。", IDC_STATIC, 10, 106, 304, 10, SS_LEFT
     LTEXT           "版权所有 © 2026 吕了了", IDC_STATIC, 10, 122, 304, 10, SS_LEFT
-    LTEXT           "项目地址：https://github.com/lvleleswodni/LinkShell", IDC_STATIC, 10, 138, 304, 10, SS_LEFT
-    LTEXT           "个人网站：https://lvlele.top", IDC_STATIC, 10, 154, 304, 10, SS_LEFT
+    CONTROL         "项目地址：", IDC_SET_LINK_GITHUB, "SysLink", WS_TABSTOP, 10, 138, 304, 12
+    CONTROL         "个人网站：", IDC_SET_LINK_SITE, "SysLink", WS_TABSTOP, 10, 154, 304, 12
 END
 
 IDD_PAGE_HELP DIALOGEX 0, 0, 320, 176

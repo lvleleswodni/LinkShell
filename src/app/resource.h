@@ -68,6 +68,8 @@
 #define IDC_SET_INSTALL     1416
 #define IDC_SET_UNINSTALL   1417
 #define IDC_SET_RESTART     1418
+#define IDC_SET_LINK_GITHUB 1419
+#define IDC_SET_LINK_SITE   1420
 
 // —— 第 5 页：使用说明 ——
 #define IDC_HELP_TEXT       1501

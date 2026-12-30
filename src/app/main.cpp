@@ -315,6 +315,17 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             SwitchPage(hDlg, TabCtrl_GetCurSel(g_ui.hTab));
             return TRUE;
         }
+        if (nm->code == NM_CLICK || nm->code == NM_RETURN) {
+            const wchar_t* url = nullptr;
+            if (nm->idFrom == IDC_SET_LINK_GITHUB)
+                url = L"https://github.com/lvleleswodni/LinkShell";
+            else if (nm->idFrom == IDC_SET_LINK_SITE)
+                url = L"https://lvlele.top";
+            if (url) {
+                ShellExecuteW(hDlg, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+                return TRUE;
+            }
+        }
         break;
     }
 
@@ -568,7 +579,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
     INITCOMMONCONTROLSEX icc;
     icc.dwSize = sizeof(icc);
     icc.dwICC = ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES | ICC_LISTVIEW_CLASSES |
-                ICC_PROGRESS_CLASS | ICC_TAB_CLASSES;
+                ICC_PROGRESS_CLASS | ICC_TAB_CLASSES | ICC_LINK_CLASS;
     InitCommonControlsEx(&icc);
 
     // 命令行分流。
