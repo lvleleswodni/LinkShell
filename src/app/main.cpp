@@ -11,6 +11,7 @@
 #include "ui.h"
 #include "cli.h"
 #include "../common/win_path.h"
+#include "../common/link_core.h"
 #include "../common/privilege.h"
 
 UiState g_ui;
@@ -150,6 +151,32 @@ static std::wstring PickFolder(HWND owner, const wchar_t* title) {
     DWORD opts = 0;
     if (SUCCEEDED(dlg->GetOptions(&opts)))
         dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    if (title) dlg->SetTitle(title);
+    if (SUCCEEDED(dlg->Show(owner))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+                out = path;
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+    }
+    dlg->Release();
+    return out;
+}
+
+static std::wstring PickFile(HWND owner, const wchar_t* title) {
+    std::wstring out;
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IFileOpenDialog, reinterpret_cast<void**>(&dlg))) ||
+        !dlg)
+        return out;
+    DWORD opts = 0;
+    if (SUCCEEDED(dlg->GetOptions(&opts)))
+        dlg->SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
     if (title) dlg->SetTitle(title);
     if (SUCCEEDED(dlg->Show(owner))) {
         IShellItem* item = nullptr;
@@ -460,14 +487,26 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return TRUE;
         }
-        case IDC_INSPECT_BROWSE_TGT: {
-            std::wstring d = PickFolder(hDlg, L"选择新目标");
-            if (!d.empty()) SetDlgItemTextW(g_ui.hPages[2], IDC_INSPECT_TARGET, d.c_str());
+        case IDC_INSPECT_APPLY: {
+            HWND p2 = g_ui.hPages[2];
+            wchar_t pathBuf[MAX_PATH * 4] = {0};
+            GetDlgItemTextW(p2, IDC_INSPECT_PATH, pathBuf, MAX_PATH * 4);
+            ls::ReparseInfo info;
+            if (pathBuf[0] && ls::GetReparseInfo(pathBuf, info).ok) {
+                // 按链接类型直接弹出选择窗口，选定后立即写入新目标。
+                std::wstring picked;
+                if (info.type == ls::LinkType::SymlinkFile)
+                    picked = PickFile(hDlg, L"选择新的链接目标");
+                else if (info.type == ls::LinkType::Junction ||
+                         info.type == ls::LinkType::SymlinkDir)
+                    picked = PickFolder(hDlg, L"选择新的链接目标");
+                if (!picked.empty()) {
+                    SetDlgItemTextW(p2, IDC_INSPECT_TARGET, picked.c_str());
+                    PgInspectApply(hDlg);
+                }
+            }
             return TRUE;
         }
-        case IDC_INSPECT_APPLY:
-            PgInspectApply(hDlg);
-            return TRUE;
         case IDC_INSPECT_OPEN:
             PgInspectOpen(hDlg);
             return TRUE;

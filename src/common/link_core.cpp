@@ -127,11 +127,15 @@ OpResult SetMountPointReparse(const std::wstring& linkPath, const std::wstring& 
     p[subBytes / sizeof(wchar_t)] = L'\0';
     memcpy(p + subBytes / sizeof(wchar_t) + 1, print.c_str(), printBytes);
 
-    HANDLE h = CreateFileW(ToLongPath(linkPath).c_str(), GENERIC_WRITE, 0, nullptr,
+    // 资源管理器等进程可能正打开着该目录，必须完整共享，否则会因共享冲突无法修改。
+    HANDLE h = CreateFileW(ToLongPath(linkPath).c_str(), GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING,
                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (h == INVALID_HANDLE_VALUE)
-        return OpResult::Fail(L"无法打开链接位置以写入重解析点");
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD err = GetLastError();
+        return OpResult::Fail(L"无法打开链接位置以写入重解析点", err);
+    }
 
     DWORD returned = 0;
     BOOL ok = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, buf.data(),
@@ -140,6 +144,74 @@ OpResult SetMountPointReparse(const std::wstring& linkPath, const std::wstring& 
     CloseHandle(h);
     if (!ok)
         return OpResult::Fail(L"设置重解析点失败（需要目标卷为 NTFS 且具备相应权限）", err);
+    return OpResult::Success();
+}
+
+// 直接覆盖重解析点失败时，先改名旧链接再在原位重建新链接，最后删除旧链接。
+OpResult RecreateLinkWithTarget(const std::wstring& linkAbs, const ReparseInfo& info,
+                                const std::wstring& resolvedTarget,
+                                const std::wstring& linkTarget) {
+    if (info.type != LinkType::Junction && info.type != LinkType::SymlinkFile &&
+        info.type != LinkType::SymlinkDir)
+        return OpResult::Fail(L"不支持的链接类型");
+
+    std::wstring oldPath;
+    for (int i = 0; i < 1000; ++i) {
+        std::wstring suffix = i == 0 ? L".linkshell-old"
+                                     : L".linkshell-old" + std::to_wstring(i + 1);
+        std::wstring candidate = linkAbs + suffix;
+        if (!PathExists(candidate)) {
+            oldPath = candidate;
+            break;
+        }
+    }
+    if (oldPath.empty()) return OpResult::Fail(L"无法生成临时链接名");
+
+    if (!MoveFileExW(ToLongPath(linkAbs).c_str(), ToLongPath(oldPath).c_str(), 0)) {
+        DWORD err = GetLastError();
+        return OpResult::Fail(L"无法重命名原链接", err);
+    }
+
+    auto restoreOld = [&]() {
+        MoveFileExW(ToLongPath(oldPath).c_str(), ToLongPath(linkAbs).c_str(), 0);
+    };
+
+    OpResult createResult;
+    if (info.type == LinkType::Junction) {
+        if (!CreateDirectoryW(ToLongPath(linkAbs).c_str(), nullptr)) {
+            DWORD err = GetLastError();
+            restoreOld();
+            return OpResult::Fail(L"创建新目录联接失败", err);
+        }
+        createResult = SetMountPointReparse(linkAbs, resolvedTarget, false, false);
+        if (!createResult.ok) {
+            RemoveDirectoryW(ToLongPath(linkAbs).c_str());
+            restoreOld();
+            return createResult;
+        }
+    } else {
+        DWORD flags = (info.type == LinkType::SymlinkDir) ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0;
+        flags |= SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+        if (!CreateSymbolicLinkW(ToLongPath(linkAbs).c_str(), ToLongPath(linkTarget).c_str(),
+                                 flags)) {
+            DWORD err = GetLastError();
+            if (err == ERROR_PRIVILEGE_NOT_HELD && EnableSymbolicLinkPrivilege()) {
+                if (CreateSymbolicLinkW(ToLongPath(linkAbs).c_str(),
+                                        ToLongPath(linkTarget).c_str(), flags)) {
+                    err = 0;
+                } else {
+                    err = GetLastError();
+                }
+            }
+            if (err != 0) {
+                restoreOld();
+                return OpResult::Fail(L"创建新符号链接失败", err);
+            }
+        }
+    }
+    // 旧链接只删除链接本身，不会影响目标目录内容。
+    if (!RemoveDirectoryW(ToLongPath(oldPath).c_str()))
+        DeleteFileW(ToLongPath(oldPath).c_str());
     return OpResult::Success();
 }
 
@@ -369,9 +441,18 @@ OpResult ReplaceLinkTarget(const std::wstring& existingLink, const std::wstring&
     std::wstring resolved = newTarget;
     if (!IsAbsoluteFsPath(resolved)) resolved = JoinPath(parent, resolved);
     resolved = TrimTrailingSlash(MakeAbsolute(resolved));
+    bool writeRelative = isSymlink && info.relative;
     std::wstring linkTarget = resolved;
-    if (isSymlink && info.relative) linkTarget = MakeRelativePath(parent, resolved);
-    return SetMountPointReparse(linkAbs, linkTarget, isSymlink, info.relative);
+    if (writeRelative) {
+        linkTarget = MakeRelativePath(parent, resolved);
+        // 跨卷无法生成相对路径时，改按绝对符号链接写入。
+        if (IsAbsoluteFsPath(linkTarget)) writeRelative = false;
+    }
+    OpResult direct = SetMountPointReparse(linkAbs, linkTarget, isSymlink, writeRelative);
+    if (direct.ok) return direct;
+    // 个别环境不允许直接覆盖重解析点，改为改名重建。
+    OpResult fallback = RecreateLinkWithTarget(linkAbs, info, resolved, linkTarget);
+    return fallback.ok ? fallback : direct;
 }
 
 OpResult CopyReparsePoint(const std::wstring& srcLink, const std::wstring& dst,

@@ -56,10 +56,10 @@
 #define IDC_INSPECT_REFCOUNT   1306
 #define IDC_INSPECT_STATUS     1307
 #define IDC_INSPECT_TARGET     1308
-#define IDC_INSPECT_BROWSE_TGT 1309
 #define IDC_INSPECT_APPLY      1310
 #define IDC_INSPECT_OPEN       1311
 #define IDC_INSPECT_LIST       1312
+#define IDC_INSPECT_HINT       1313
 
 // —— 第 4 页：设置与集成 ——
 #define IDC_SET_INSTALLDIR  1410

@@ -40,6 +40,22 @@ std::wstring GetEditText(HWND page, int id) {
     return buf;
 }
 
+// 获取 Win32 错误码对应的系统说明，用于失败提示。
+std::wstring WinErrorText(DWORD code) {
+    wchar_t* msg = nullptr;
+    DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                                 FORMAT_MESSAGE_IGNORE_INSERTS,
+                             nullptr, code, 0, (LPWSTR)&msg, 0, nullptr);
+    std::wstring s;
+    if (n && msg) {
+        s.assign(msg, n);
+        LocalFree(msg);
+        while (!s.empty() && (s.back() == L'\r' || s.back() == L'\n' || s.back() == L' '))
+            s.pop_back();
+    }
+    return s;
+}
+
 // 后台进度回调（跨线程 SendMessage 是安全的）。
 ls::ProgressFn MakeProgress(HWND hMain) {
     (void)hMain;
@@ -138,7 +154,7 @@ void InitPageControls(HWND hMain) {
 
     HWND lv2 = GetDlgItem(p2, IDC_INSPECT_LIST);
     ListView_SetExtendedListViewStyle(lv2, LVS_EX_FULLROWSELECT);
-    LvAddCol(lv2, L"硬链接兄弟路径", 300, 0);
+    LvAddCol(lv2, L"硬链接路径", 300, 0);
 
     // 路径列按列表实际宽度铺满，避免默认宽度截断路径。
     HWND lists[3] = {lv0, lv1, lv2};
@@ -357,15 +373,18 @@ void PgCloneRun(HWND hMain) {
 void PgInspectLoad(HWND hMain) {
     HWND p2 = g_ui.hPages[2];
     std::wstring path = GetEditText(p2, IDC_INSPECT_PATH);
+    HWND list = GetDlgItem(p2, IDC_INSPECT_LIST);
+    HWND hint = GetDlgItem(p2, IDC_INSPECT_HINT);
 
     SetDlgItemTextW(p2, IDC_INSPECT_TYPE, L"-");
     SetDlgItemTextW(p2, IDC_INSPECT_FS, L"-");
     SetDlgItemTextW(p2, IDC_INSPECT_REFCOUNT, L"-");
     SetDlgItemTextW(p2, IDC_INSPECT_STATUS, L"-");
     SetDlgItemTextW(p2, IDC_INSPECT_TARGET, L"");
-    LvClear(GetDlgItem(p2, IDC_INSPECT_LIST));
+    SetDlgItemTextW(p2, IDC_INSPECT_HINT, L"");
+    LvClear(list);
+    ShowWindow(list, SW_HIDE);
     EnableWindow(GetDlgItem(p2, IDC_INSPECT_TARGET), FALSE);
-    EnableWindow(GetDlgItem(p2, IDC_INSPECT_BROWSE_TGT), FALSE);
     EnableWindow(GetDlgItem(p2, IDC_INSPECT_APPLY), FALSE);
     EnableWindow(GetDlgItem(p2, IDC_INSPECT_OPEN), FALSE);
     if (path.empty()) return;
@@ -380,41 +399,47 @@ void PgInspectLoad(HWND hMain) {
     ls::ReparseInfo info;
     if (ls::GetReparseInfo(path, info).ok) {
         SetDlgItemTextW(p2, IDC_INSPECT_TYPE, typeNames[(int)info.type]);
+        // 相对符号链接按链接所在目录解析为绝对路径后显示，便于直接看懂指向。
+        std::wstring target = info.target;
+        if (info.relative) {
+            std::wstring linkAbs = ls::TrimTrailingSlash(ls::MakeAbsolute(path));
+            target = ls::MakeAbsolute(ls::JoinPath(ls::GetParentDir(linkAbs), info.target));
+        }
         if (info.type != ls::LinkType::None)
-            SetDlgItemTextW(p2, IDC_INSPECT_TARGET, info.target.c_str());
+            SetDlgItemTextW(p2, IDC_INSPECT_TARGET, target.c_str());
         wchar_t ref[32];
         swprintf(ref, 32, L"%lu", info.refCount);
         SetDlgItemTextW(p2, IDC_INSPECT_REFCOUNT, ref);
 
-        // 状态：目标是否存在（相对目标需按链接所在目录解析并规范化）。
+        // 状态：目标是否存在。
         if (info.type == ls::LinkType::Junction || info.type == ls::LinkType::SymlinkFile ||
             info.type == ls::LinkType::SymlinkDir) {
-            std::wstring target = info.target;
-            if (info.relative) {
-                std::wstring linkAbs = ls::TrimTrailingSlash(ls::MakeAbsolute(path));
-                target = ls::MakeAbsolute(ls::JoinPath(ls::GetParentDir(linkAbs), info.target));
-            }
             SetDlgItemTextW(p2, IDC_INSPECT_STATUS,
                             ls::PathExists(target) ? L"正常" : L"目标缺失");
         } else {
             SetDlgItemTextW(p2, IDC_INSPECT_STATUS, L"正常");
         }
-        bool hasTarget = (info.type == ls::LinkType::Junction ||
-                          info.type == ls::LinkType::SymlinkFile ||
-                          info.type == ls::LinkType::SymlinkDir ||
-                          info.type == ls::LinkType::MountPoint);
+        bool editable = (info.type == ls::LinkType::Junction ||
+                         info.type == ls::LinkType::SymlinkFile ||
+                         info.type == ls::LinkType::SymlinkDir);
+        bool hasTarget = editable || info.type == ls::LinkType::MountPoint;
         EnableWindow(GetDlgItem(p2, IDC_INSPECT_TARGET), hasTarget ? TRUE : FALSE);
-        EnableWindow(GetDlgItem(p2, IDC_INSPECT_BROWSE_TGT), hasTarget ? TRUE : FALSE);
-        EnableWindow(GetDlgItem(p2, IDC_INSPECT_APPLY), hasTarget ? TRUE : FALSE);
+        EnableWindow(GetDlgItem(p2, IDC_INSPECT_APPLY), editable ? TRUE : FALSE);
         EnableWindow(GetDlgItem(p2, IDC_INSPECT_OPEN), hasTarget ? TRUE : FALSE);
+
+        // 硬链接路径只对硬链接显示，其他类型给出明确说明。
+        if (info.type == ls::LinkType::Hardlink) {
+            ShowWindow(list, SW_SHOW);
+            std::vector<std::wstring> sibs;
+            if (ls::EnumHardlinks(path, sibs).ok) {
+                for (auto& s : sibs) LvAdd(list, s, L"");
+            }
+        } else {
+            ShowWindow(hint, SW_SHOW);
+            SetDlgItemTextW(p2, IDC_INSPECT_HINT, L"该路径不是硬链接，无兄弟路径。");
+        }
     }
     SetDlgItemTextW(p2, IDC_INSPECT_FS, ls::GetFileSystemName(path).c_str());
-
-    // 硬链接兄弟。
-    std::vector<std::wstring> sibs;
-    if (ls::EnumHardlinks(path, sibs).ok) {
-        for (auto& s : sibs) LvAdd(GetDlgItem(p2, IDC_INSPECT_LIST), s, L"");
-    }
 }
 
 void PgInspectApply(HWND hMain) {
@@ -427,7 +452,14 @@ void PgInspectApply(HWND hMain) {
         UiLog(L"已修改链接目标。");
         PgInspectLoad(hMain);
     } else {
-        MessageBoxW(hMain, r.error.c_str(), L"LinkShell", MB_OK | MB_ICONERROR);
+        std::wstring msg = r.error;
+        if (r.winCode) {
+            std::wstring sys = WinErrorText(r.winCode);
+            msg += L"\r\n\r\n";
+            if (!sys.empty()) msg += sys + L"\r\n";
+            msg += L"错误代码：" + std::to_wstring(r.winCode);
+        }
+        MessageBoxW(hMain, msg.c_str(), L"LinkShell", MB_OK | MB_ICONERROR);
     }
 }
 
