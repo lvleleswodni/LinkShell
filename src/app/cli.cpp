@@ -67,7 +67,7 @@ void CliPrintLine(const std::wstring& s) {
 namespace {
 
 void PrintHelp() {
-    CliPrintLine(L"LinkShell 链接工具 - 硬链接 / 目录联接 / 符号链接 / 卷挂载点");
+    CliPrintLine(L"LinkShell - 硬链接 / 目录联接 / 符号链接 / 卷挂载点");
     CliPrintLine(L"");
     CliPrintLine(L"用法: LinkShell.exe [命令] [参数]");
     CliPrintLine(L"  无参数启动图形界面。");

@@ -18,6 +18,7 @@ UiState g_ui;
 
 void UiLog(const std::wstring& line) {
     HWND lv = GetDlgItem(g_ui.hMain, IDC_LOG);
+    if (!lv) return;
     int len = GetWindowTextLengthW(lv);
     SendMessageW(lv, EM_SETSEL, len, len);
     std::wstring text = line + L"\r\n";
@@ -249,10 +250,6 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
                 g_ui.cancel = true;
                 UiStatus(L"正在取消...");
             }
-            return TRUE;
-
-        case IDC_BTN_CLEARLOG:
-            SetDlgItemTextW(hDlg, IDC_LOG, L"");
             return TRUE;
 
         // —— 第 1 页：创建链接 ——
