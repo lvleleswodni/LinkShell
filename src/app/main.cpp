@@ -293,8 +293,16 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DROPFILES: {
         HDROP drop = (HDROP)wp;
         UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-        // 仅在“创建链接”和“克隆与智能同步”页接收拖入，其他页面忽略。
-        if (g_ui.curPage == 0 || g_ui.curPage == 1) {
+        // 第 1、2 页按落点区分源列表与目标目录；第 3 页取首个拖入项直接检查。
+        if (g_ui.curPage == 2) {
+            g_dropFromPage = false;
+            if (n > 0) {
+                wchar_t buf[MAX_PATH * 4];
+                DragQueryFileW(drop, 0, buf, MAX_PATH * 4);
+                SetDlgItemTextW(g_ui.hPages[2], IDC_INSPECT_PATH, buf);
+                PgInspectLoad(hDlg);
+            }
+        } else if (g_ui.curPage == 0 || g_ui.curPage == 1) {
             HWND page = g_ui.hPages[g_ui.curPage];
             // 判断拖放落点是否在目标目录输入框内。
             POINT screenPt;
