@@ -238,12 +238,15 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DROPFILES: {
         HDROP drop = (HDROP)wp;
         UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-        HWND lv = (g_ui.curPage == 0) ? GetDlgItem(g_ui.hPages[0], IDC_LINK_LIST)
-                                      : GetDlgItem(g_ui.hPages[1], IDC_CLONE_LIST);
-        for (UINT i = 0; i < n; ++i) {
-            wchar_t buf[MAX_PATH * 4];
-            DragQueryFileW(drop, i, buf, MAX_PATH * 4);
-            LvAdd(lv, buf, ls::IsDirectory(buf) ? L"目录" : L"文件");
+        // 仅在“创建链接”和“克隆与智能同步”页接收拖入，其他页面忽略。
+        if (g_ui.curPage == 0 || g_ui.curPage == 1) {
+            HWND lv = (g_ui.curPage == 0) ? GetDlgItem(g_ui.hPages[0], IDC_LINK_LIST)
+                                          : GetDlgItem(g_ui.hPages[1], IDC_CLONE_LIST);
+            for (UINT i = 0; i < n; ++i) {
+                wchar_t buf[MAX_PATH * 4];
+                DragQueryFileW(drop, i, buf, MAX_PATH * 4);
+                LvAdd(lv, buf, ls::IsDirectory(buf) ? L"目录" : L"文件");
+            }
         }
         DragFinish(drop);
         return TRUE;
@@ -324,6 +327,12 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
 
         // —— 第 3 页：检查与属性 ——
+        case IDC_INSPECT_PATH:
+            if (HIWORD(wp) == EN_CHANGE) {
+                PgInspectLoad(hDlg);
+                return TRUE;
+            }
+            return FALSE;
         case IDC_INSPECT_BROWSE_FILE: {
             auto files = PickFiles(hDlg);
             if (!files.empty()) {

@@ -175,6 +175,10 @@ void PgCloneRun(HWND hMain) {
     }
     int mode = (int)SendMessageW(GetDlgItem(p1, IDC_CLONE_MODE), CB_GETCURSEL, 0, 0);
     if (mode < 0) mode = 0;
+    if (mode >= 4 && sources.size() > 1) {
+        MessageBoxW(hMain, L"该模式仅支持单个源目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     int outer = (int)SendMessageW(GetDlgItem(p1, IDC_CLONE_OUTER), CB_GETCURSEL, 0, 0);
 
     ls::TreeOptions opt;
