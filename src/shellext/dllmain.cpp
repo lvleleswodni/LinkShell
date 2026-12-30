@@ -2,6 +2,7 @@
 #include <cwchar>
 
 HMODULE g_hModule = nullptr;
+long g_cObjCount = 0;
 
 namespace {
 
@@ -19,10 +20,10 @@ bool SetRegistryKey(const std::wstring& key, const std::wstring& value) {
                         (L"Software\\Classes\\" + key).c_str(), 0, nullptr, 0,
                         KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS)
         return false;
-    RegSetValueExW(h, nullptr, 0, REG_SZ, (const BYTE*)value.c_str(),
-                   (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+    LONG r = RegSetValueExW(h, nullptr, 0, REG_SZ, (const BYTE*)value.c_str(),
+                            (DWORD)((value.size() + 1) * sizeof(wchar_t)));
     RegCloseKey(h);
-    return true;
+    return r == ERROR_SUCCESS;
 }
 
 bool SetRegistryValue(const std::wstring& key, const std::wstring& name,
@@ -32,10 +33,10 @@ bool SetRegistryValue(const std::wstring& key, const std::wstring& name,
                         (L"Software\\Classes\\" + key).c_str(), 0, nullptr, 0,
                         KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS)
         return false;
-    RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(),
-                   (DWORD)((value.size() + 1) * sizeof(wchar_t)));
+    LONG r = RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(),
+                            (DWORD)((value.size() + 1) * sizeof(wchar_t)));
     RegCloseKey(h);
-    return true;
+    return r == ERROR_SUCCESS;
 }
 
 bool DeleteRegistryKey(const std::wstring& key) {
@@ -101,7 +102,7 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
 }
 
 STDAPI DllCanUnloadNow() {
-    return g_cRefDll == 0 ? S_OK : S_FALSE;
+    return (g_cRefDll == 0 && g_cObjCount == 0) ? S_OK : S_FALSE;
 }
 
 STDAPI DllRegisterServer() {
@@ -110,10 +111,11 @@ STDAPI DllRegisterServer() {
     GetModuleFileNameW(g_hModule, path, MAX_PATH);
     std::wstring dll = path;
 
-    SetRegistryKey(L"CLSID\\" + clsid, L"LinkShell Shell Extension");
-    SetRegistryKey(L"CLSID\\" + clsid + L"\\InprocServer32", dll);
-    SetRegistryValue(L"CLSID\\" + clsid + L"\\InprocServer32", L"ThreadingModel",
-                     L"Apartment");
+    bool ok = true;
+    ok &= SetRegistryKey(L"CLSID\\" + clsid, L"LinkShell Shell Extension");
+    ok &= SetRegistryKey(L"CLSID\\" + clsid + L"\\InprocServer32", dll);
+    ok &= SetRegistryValue(L"CLSID\\" + clsid + L"\\InprocServer32", L"ThreadingModel",
+                           L"Apartment");
 
     const wchar_t* handlers[] = {
         L"*\\shellex\\ContextMenuHandlers\\LinkShell",
@@ -121,8 +123,8 @@ STDAPI DllRegisterServer() {
         L"Directory\\Background\\shellex\\ContextMenuHandlers\\LinkShell",
         L"Drive\\shellex\\ContextMenuHandlers\\LinkShell"};
     for (auto& h : handlers)
-        SetRegistryKey(std::wstring(h), clsid);
-    return S_OK;
+        ok &= SetRegistryKey(std::wstring(h), clsid);
+    return ok ? S_OK : E_FAIL;
 }
 
 STDAPI DllUnregisterServer() {

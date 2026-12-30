@@ -11,6 +11,7 @@ static const CLSID CLSID_LinkShellExt = {
     0x2B4A7C1E, 0x5D3F, 0x4E8B, {0x9A, 0x2C, 0x1F, 0x6E, 0x8D, 0x4B, 0x7A, 0x90}};
 
 extern HMODULE g_hModule;
+extern long g_cObjCount;
 
 // 从 IDataObject 提取选中文件路径。
 std::vector<std::wstring> GetPathsFromDataObject(IDataObject* pDataObj);

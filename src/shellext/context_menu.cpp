@@ -212,7 +212,10 @@ public:
     STDMETHODIMP_(ULONG) AddRef() override { return ++m_ref; }
     STDMETHODIMP_(ULONG) Release() override {
         ULONG r = --m_ref;
-        if (r == 0) delete this;
+        if (r == 0) {
+            --g_cObjCount;
+            delete this;
+        }
         return r;
     }
 
@@ -241,7 +244,13 @@ public:
                                   UINT idCmdLast, UINT uFlags) override {
         if (uFlags & CMF_DEFAULTONLY) return MAKE_HRESULT(SEVERITY_SUCCESS, 0, 0);
 
-        bool hasPicked = !GetPickedSources().empty();
+        auto picked = GetPickedSources();
+        bool hasFile = false, hasDir = false;
+        for (auto& p : picked) {
+            if (ls::IsFile(p)) hasFile = true;
+            else if (ls::IsDirectory(p)) hasDir = true;
+        }
+        bool hasPicked = hasFile || hasDir;
         bool canPick = IsPickable();
         bool canCreate = hasPicked && !m_targetDir.empty() && ls::IsDirectory(m_targetDir);
         bool canCancel = hasPicked;
@@ -254,11 +263,13 @@ public:
         }
         if (canCreate) {
             HMENU sub = CreatePopupMenu();
-            InsertMenuW(sub, 0, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_HARDLINK,
-                        L"硬链接");
-            InsertMenuW(sub, 1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_JUNCTION,
-                        L"目录联接");
-            InsertMenuW(sub, 2, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_SYMLINK,
+            if (hasFile)
+                InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_HARDLINK,
+                            L"硬链接");
+            if (hasDir)
+                InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_JUNCTION,
+                            L"目录联接");
+            InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_SYMLINK,
                         L"符号链接");
             InsertMenuW(hmenu, indexMenu++, MF_BYPOSITION | MF_POPUP,
                         (UINT_PTR)sub, L"在此创建");
@@ -293,14 +304,23 @@ public:
         if (picked.empty()) return E_FAIL;
         if (m_targetDir.empty() || !ls::IsDirectory(m_targetDir)) return E_FAIL;
 
+        std::wstring absTarget = ls::TrimTrailingSlash(ls::MakeAbsolute(m_targetDir));
         std::vector<std::wstring> needElevation;
         for (auto& src : picked) {
             if (!ls::PathExists(src)) continue;
+            bool srcDir = ls::IsDirectory(src);
+            if (cmd == CMD_HARDLINK && srcDir) continue;
+            if (cmd == CMD_JUNCTION && !srcDir) continue;
+            if (srcDir) {
+                // 目录链接不能创建在源目录自身或其内部，避免形成循环链接。
+                std::wstring absSrc = ls::TrimTrailingSlash(ls::MakeAbsolute(src));
+                if (_wcsicmp(absSrc.c_str(), absTarget.c_str()) == 0) continue;
+                if (absTarget.size() > absSrc.size() &&
+                    _wcsnicmp(absTarget.c_str(), absSrc.c_str(), absSrc.size()) == 0 &&
+                    absTarget[absSrc.size()] == L'\\')
+                    continue;
+            }
             std::wstring dst = ls::JoinPath(m_targetDir, ls::GetFileName(src));
-            std::wstring absSrc = ls::TrimTrailingSlash(ls::MakeAbsolute(src));
-            std::wstring absDst = ls::TrimTrailingSlash(ls::MakeAbsolute(dst));
-            if (_wcsicmp(absSrc.c_str(), absDst.c_str()) == 0) continue;
-
             ls::OpResult r = CreateByCmd(cmd, src, dst);
             if (!r.ok && NeedsElevation(r.winCode)) needElevation.push_back(src);
         }
@@ -346,5 +366,6 @@ private:
 };
 
 IUnknown* CreateLinkShellExt() {
+    ++g_cObjCount;
     return static_cast<IShellExtInit*>(new CLinkShellExt());
 }
