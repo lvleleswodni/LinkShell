@@ -57,3 +57,5 @@ void PgInspectApply(HWND hMain);
 void PgInspectOpen(HWND hMain);
 void PgSettingsInstall(HWND hMain);
 void PgSettingsUninstall(HWND hMain);
+// 命令行静默安装右键菜单：dir 为空时使用配置的安装目录。
+std::wstring InstallShellExtSilent(const std::wstring& dir);

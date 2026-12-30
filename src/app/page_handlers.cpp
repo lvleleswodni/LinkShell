@@ -154,6 +154,10 @@ std::wstring HelpText() {
   --probefs <盘符>
       显示文件系统类型。
 
+外壳集成
+  --install-menu
+      使用默认配置静默添加右键菜单，不显示软件界面。
+
 其他
   --selftest
       运行自检。
@@ -633,19 +637,8 @@ void UnregisterShellExtRegistry() {
     }
 }
 
-// 安装/卸载 Shell 扩展。
-std::wstring DoShellExt(HWND hMain, bool install) {
-    HWND p3 = g_ui.hPages[3];
-    std::wstring dir = GetEditText(p3, IDC_SET_INSTALLDIR);
-    if (dir.empty()) dir = ls::Config::GetInstallDir();
-
-    if (!install) {
-        // 卸载只需清理注册项，不读取或覆盖已安装的 DLL。
-        UnregisterShellExtRegistry();
-        ls::Config::SetString(L"InstallDir", dir);
-        return std::wstring();
-    }
-
+// 按指定目录安装 Shell 扩展。
+std::wstring InstallShellExtCore(const std::wstring& dir) {
     ls::CreateDirectoryRecursive(dir);
 
     // 安装时记录主程序路径，并复制一份到扩展目录，供右键菜单按需静默提权调用。
@@ -690,12 +683,34 @@ std::wstring DoShellExt(HWND hMain, bool install) {
         if (_wcsicmp(old.c_str(), dll.c_str()) != 0) DeleteFileW(old.c_str());
     }
 
-    // 保存设置。
+    // 保存设置并通知外壳刷新菜单。
     ls::Config::SetString(L"InstallDir", dir);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     return std::wstring();
 }
 
+// 卸载 Shell 扩展：只需清理注册项，不读取或覆盖已安装的 DLL。
+std::wstring UninstallShellExtCore(const std::wstring& dir) {
+    UnregisterShellExtRegistry();
+    ls::Config::SetString(L"InstallDir", dir);
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return std::wstring();
+}
+
+// 界面调用：安装目录取界面输入，留空时使用配置值。
+std::wstring DoShellExt(HWND hMain, bool install) {
+    (void)hMain;
+    HWND p3 = g_ui.hPages[3];
+    std::wstring dir = p3 ? GetEditText(p3, IDC_SET_INSTALLDIR) : L"";
+    if (dir.empty()) dir = ls::Config::GetInstallDir();
+    return install ? InstallShellExtCore(dir) : UninstallShellExtCore(dir);
+}
+
 } // namespace
+
+std::wstring InstallShellExtSilent(const std::wstring& dir) {
+    return InstallShellExtCore(dir.empty() ? ls::Config::GetInstallDir() : dir);
+}
 
 void PgSettingsInstall(HWND hMain) {
     if (g_ui.busy) return;

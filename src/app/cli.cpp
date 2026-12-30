@@ -1,5 +1,6 @@
 #include "cli.h"
 #include "resource.h"
+#include "ui.h"
 #include "../common/win_path.h"
 #include "../common/link_core.h"
 #include "../common/tree_ops.h"
@@ -89,6 +90,9 @@ void PrintHelp() {
     CliPrintLine(L"  --enum <文件>        枚举硬链接兄弟");
     CliPrintLine(L"  --info <路径>        显示链接属性");
     CliPrintLine(L"  --probefs <盘符>     探测文件系统");
+    CliPrintLine(L"");
+    CliPrintLine(L"外壳集成:");
+    CliPrintLine(L"  --install-menu       使用默认配置静默添加右键菜单");
     CliPrintLine(L"");
     CliPrintLine(L"其他:");
     CliPrintLine(L"  --selftest           运行自检");
@@ -380,6 +384,19 @@ int RunCli(int argc, wchar_t** argv) {
     }
     if (cmd == L"--selftest") {
         return RunSelftest();
+    }
+    if (cmd == L"--install-menu") {
+        if (!args.empty()) {
+            CliPrintLine(L"错误: --install-menu 不接受参数。");
+            return 1;
+        }
+        std::wstring err = InstallShellExtSilent(std::wstring());
+        if (!err.empty()) {
+            CliPrintLine(L"错误: " + err);
+            return 1;
+        }
+        CliPrintLine(L"已添加右键菜单。");
+        return 0;
     }
 
     if (args.empty() && cmd != L"--enum" && cmd != L"--info") {
