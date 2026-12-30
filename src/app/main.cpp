@@ -3,6 +3,7 @@
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 #include <thread>
 #include <string>
 #include <vector>
@@ -102,16 +103,28 @@ std::vector<std::wstring> LvGetSelected(HWND lv) {
 // —— 子页面对话框过程（转发消息给主对话框 + 白底） ——
 
 static std::wstring PickFolder(HWND owner, const wchar_t* title) {
-    BROWSEINFOW bi = {0};
-    bi.hwndOwner = owner;
-    bi.lpszTitle = title;
-    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
-    if (!pidl) return L"";
-    wchar_t buf[MAX_PATH];
     std::wstring out;
-    if (SHGetPathFromIDListW(pidl, buf)) out = buf;
-    CoTaskMemFree(pidl);
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IFileOpenDialog, reinterpret_cast<void**>(&dlg))) ||
+        !dlg)
+        return out;
+    DWORD opts = 0;
+    if (SUCCEEDED(dlg->GetOptions(&opts)))
+        dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    if (title) dlg->SetTitle(title);
+    if (SUCCEEDED(dlg->Show(owner))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+                out = path;
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+    }
+    dlg->Release();
     return out;
 }
 
