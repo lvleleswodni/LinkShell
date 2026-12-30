@@ -1,0 +1,73 @@
+#pragma once
+
+// —— 对话框 ——
+#define IDD_MAIN            101
+#define IDD_PAGE_LINK       102
+#define IDD_PAGE_CLONE      103
+#define IDD_PAGE_INSPECT    104
+#define IDD_PAGE_SETTINGS   105
+#define IDD_PAGE_HELP       106
+
+#define IDC_STATIC          -1
+
+// —— 图标 ——
+#define IDI_APP             1
+
+// —— 内嵌资源 ——
+#define IDR_SHELL_EXT_DLL_LZMA  201
+
+// —— 公共控件 ——
+#define IDC_TAB             1001
+#define IDC_LOG             1004
+
+// —— 第 1 页：创建链接 ——
+#define IDC_LINK_LIST       1101
+#define IDC_LINK_ADD_FILE   1102
+#define IDC_LINK_ADD_DIR    1103
+#define IDC_LINK_REMOVE     1105
+#define IDC_LINK_CLEAR      1106
+#define IDC_LINK_DEST       1107
+#define IDC_LINK_BROWSE     1108
+#define IDC_LINK_RUN        1118
+#define IDC_LINK_BTN_HARD   1120
+#define IDC_LINK_BTN_JUNC   1121
+#define IDC_LINK_BTN_SYM    1122
+#define IDC_LINK_HINT       1123
+
+// —— 第 2 页：克隆与智能同步 ——
+#define IDC_CLONE_LIST      1201
+#define IDC_CLONE_ADD       1202
+#define IDC_CLONE_REMOVE    1203
+#define IDC_CLONE_CLEAR     1204
+#define IDC_CLONE_DEST      1205
+#define IDC_CLONE_BROWSE    1206
+#define IDC_CLONE_OUTER     1213
+#define IDC_CLONE_RUN       1217
+#define IDC_CLONE_MODE      1218
+#define IDC_CLONE_HINT      1219
+
+// —— 第 3 页：检查与属性 ——
+#define IDC_INSPECT_PATH       1301
+#define IDC_INSPECT_BROWSE_FILE 1302
+#define IDC_INSPECT_BROWSE_DIR  1303
+#define IDC_INSPECT_TYPE       1304
+#define IDC_INSPECT_FS         1305
+#define IDC_INSPECT_REFCOUNT   1306
+#define IDC_INSPECT_STATUS     1307
+#define IDC_INSPECT_TARGET     1308
+#define IDC_INSPECT_APPLY      1310
+#define IDC_INSPECT_OPEN       1311
+#define IDC_INSPECT_LIST       1312
+#define IDC_INSPECT_HINT       1313
+
+// —— 第 4 页：外壳集成 ——
+#define IDC_SET_INSTALLDIR  1410
+#define IDC_SET_BROWSE      1411
+#define IDC_SET_INSTALL     1416
+#define IDC_SET_UNINSTALL   1417
+#define IDC_SET_RESTART     1418
+#define IDC_SET_LINK_GITHUB 1419
+#define IDC_SET_LINK_SITE   1420
+
+// —— 第 5 页：使用说明 ——
+#define IDC_HELP_TEXT       1501

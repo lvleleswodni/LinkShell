@@ -1,0 +1,10 @@
+archive/
+build/
+temp/
+.trae/
+dist/
+.screenshots/
+docs/
+*.o
+*.lzma
+*.log

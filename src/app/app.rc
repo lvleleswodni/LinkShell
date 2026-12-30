@@ -1,0 +1,138 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+1 24 "app.manifest"
+IDI_APP ICON "app.ico"
+
+IDR_SHELL_EXT_DLL_LZMA RCDATA "../../build/lzma/LinkShellExt.dll.lzma"
+
+IDD_MAIN DIALOGEX 0, 0, 335, 206
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_ACCEPTFILES
+CAPTION "LinkShell"
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
+BEGIN
+    CONTROL         "", IDC_TAB, WC_TABCONTROL, WS_TABSTOP, 5, 4, 325, 198
+END
+
+IDD_PAGE_LINK DIALOGEX 0, 0, 320, 176
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPSIBLINGS
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
+BEGIN
+    CONTROL         "", IDC_LINK_LIST, WC_LISTVIEW, WS_BORDER | LVS_REPORT | LVS_SHOWSELALWAYS, 4, 4, 220, 108
+    PUSHBUTTON      "添加文件(&F)...", IDC_LINK_ADD_FILE, 230, 4, 86, 14
+    PUSHBUTTON      "添加文件夹(&D)...", IDC_LINK_ADD_DIR, 230, 25, 86, 14
+    PUSHBUTTON      "移除(&R)", IDC_LINK_REMOVE, 230, 46, 86, 14
+    PUSHBUTTON      "清空(&C)", IDC_LINK_CLEAR, 230, 67, 86, 14
+    LTEXT           "可直接拖入文件或文件夹", IDC_STATIC, 230, 88, 88, 10, SS_LEFT
+    LTEXT           "目标目录", IDC_STATIC, 4, 119, 44, 10
+    EDITTEXT        IDC_LINK_DEST, 50, 117, 204, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "浏览(&B)...", IDC_LINK_BROWSE, 260, 117, 56, 14
+    PUSHBUTTON      "创建硬链接", IDC_LINK_BTN_HARD, 4, 137, 100, 14
+    PUSHBUTTON      "创建目录联接", IDC_LINK_BTN_JUNC, 110, 137, 100, 14
+    PUSHBUTTON      "创建符号链接", IDC_LINK_BTN_SYM, 216, 137, 100, 14
+    LTEXT           "添加源并选择目标目录后，对应按钮将自动启用。", IDC_LINK_HINT, 4, 155, 312, 10, SS_LEFT
+END
+
+IDD_PAGE_CLONE DIALOGEX 0, 0, 320, 176
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPSIBLINGS
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
+BEGIN
+    CONTROL         "", IDC_CLONE_LIST, WC_LISTVIEW, WS_BORDER | LVS_REPORT | LVS_SHOWSELALWAYS, 4, 4, 220, 96
+    PUSHBUTTON      "添加目录(&A)...", IDC_CLONE_ADD, 230, 4, 86, 14
+    PUSHBUTTON      "移除(&R)", IDC_CLONE_REMOVE, 230, 21, 86, 14
+    PUSHBUTTON      "清空(&C)", IDC_CLONE_CLEAR, 230, 38, 86, 14
+    LTEXT           "可直接拖入文件或文件夹", IDC_STATIC, 230, 60, 88, 10, SS_LEFT
+    LTEXT           "目标目录", IDC_STATIC, 4, 107, 44, 10
+    EDITTEXT        IDC_CLONE_DEST, 50, 105, 204, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "浏览(&B)...", IDC_CLONE_BROWSE, 260, 105, 56, 14
+    LTEXT           "操作模式", IDC_STATIC, 4, 124, 44, 10
+    COMBOBOX        IDC_CLONE_MODE, 50, 122, 120, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "外链处理", IDC_STATIC, 176, 124, 44, 10
+    COMBOBOX        IDC_CLONE_OUTER, 222, 122, 94, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_CLONE_HINT, 4, 160, 236, 10, SS_LEFT
+    PUSHBUTTON      "开始执行(&K)", IDC_CLONE_RUN, 246, 157, 70, 14
+END
+
+IDD_PAGE_INSPECT DIALOGEX 0, 0, 320, 176
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPSIBLINGS
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "路径", IDC_STATIC, 4, 6, 44, 10
+    EDITTEXT        IDC_INSPECT_PATH, 50, 4, 172, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "文件...", IDC_INSPECT_BROWSE_FILE, 226, 4, 42, 14
+    PUSHBUTTON      "目录...", IDC_INSPECT_BROWSE_DIR, 272, 4, 44, 14
+    LTEXT           "链接类型", IDC_STATIC, 4, 23, 44, 10
+    LTEXT           "-", IDC_INSPECT_TYPE, 46, 23, 104, 10, SS_LEFT
+    LTEXT           "文件系统", IDC_STATIC, 156, 23, 44, 10
+    LTEXT           "-", IDC_INSPECT_FS, 202, 23, 114, 10, SS_LEFT
+    LTEXT           "引用计数", IDC_STATIC, 4, 38, 44, 10
+    LTEXT           "-", IDC_INSPECT_REFCOUNT, 46, 38, 104, 10, SS_LEFT
+    LTEXT           "状态", IDC_STATIC, 156, 38, 44, 10
+    LTEXT           "-", IDC_INSPECT_STATUS, 202, 38, 114, 10, SS_LEFT
+    LTEXT           "链接目标", IDC_STATIC, 4, 57, 44, 10
+    EDITTEXT        IDC_INSPECT_TARGET, 50, 55, 134, 14, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON      "修改目标...", IDC_INSPECT_APPLY, 190, 55, 60, 14
+    PUSHBUTTON      "打开目标", IDC_INSPECT_OPEN, 256, 55, 60, 14
+    LTEXT           "", IDC_INSPECT_HINT, 4, 74, 312, 12, SS_LEFT
+    CONTROL         "", IDC_INSPECT_LIST, WC_LISTVIEW, WS_BORDER | LVS_REPORT | LVS_SHOWSELALWAYS, 4, 72, 312, 97
+END
+
+IDD_PAGE_SETTINGS DIALOGEX 0, 0, 320, 176
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPSIBLINGS
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
+BEGIN
+    GROUPBOX        "资源管理器右键菜单", IDC_STATIC, 4, 4, 312, 80
+    LTEXT           "安装目录", IDC_STATIC, 10, 25, 44, 10
+    EDITTEXT        IDC_SET_INSTALLDIR, 58, 22, 196, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "浏览...", IDC_SET_BROWSE, 260, 22, 52, 14
+    PUSHBUTTON      "添加右键菜单", IDC_SET_INSTALL, 10, 48, 96, 14
+    PUSHBUTTON      "删除右键菜单", IDC_SET_UNINSTALL, 112, 48, 96, 14
+    PUSHBUTTON      "重启资源管理器", IDC_SET_RESTART, 214, 48, 96, 14
+    LTEXT           "添加右键菜单后，可在资源管理器中拾取和创建链接。", IDC_STATIC, 10, 66, 300, 10, SS_LEFT
+    GROUPBOX        "关于", IDC_STATIC, 4, 90, 312, 78
+    LTEXT           "LinkShell 由吕了了制作，是开源软件，基于 MIT 许可证发布。", IDC_STATIC, 10, 106, 304, 10, SS_LEFT
+    LTEXT           "版权所有 © 2026 吕了了", IDC_STATIC, 10, 122, 304, 10, SS_LEFT
+    CONTROL         "项目地址：", IDC_SET_LINK_GITHUB, "SysLink", WS_TABSTOP, 10, 138, 304, 12
+    CONTROL         "个人网站：", IDC_SET_LINK_SITE, "SysLink", WS_TABSTOP, 10, 154, 304, 12
+END
+
+IDD_PAGE_HELP DIALOGEX 0, 0, 320, 176
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD | WS_CLIPSIBLINGS
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x1
+BEGIN
+    EDITTEXT        IDC_HELP_TEXT, 4, 4, 312, 168, ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL | WS_TABSTOP
+END
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "LinkShell"
+            VALUE "FileDescription", "LinkShell"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "LinkShell"
+            VALUE "LegalCopyright", "Copyright (C) 2026"
+            VALUE "OriginalFilename", "LinkShell.exe"
+            VALUE "ProductName", "LinkShell"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END
