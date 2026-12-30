@@ -55,8 +55,7 @@ LinkShell.exe --help
 - `src\common`：链接、目录树与路径核心实现
 - `src\shellext`：资源管理器右键菜单扩展
 - `third_party\lzma`：LZMA 压缩与内嵌资源解码
-- `docs`：开发文档与经验记录
-- `dist`：编译产物
+- `build.bat`：构建脚本，运行后在 `dist\LinkShell.exe` 生成成品
 
 ## 许可
 
