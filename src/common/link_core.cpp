@@ -275,7 +275,7 @@ OpResult CreateJunction(const std::wstring& srcDir, const std::wstring& dstDir,
                         const LinkOptions& opt) {
     if (!IsDirectory(srcDir)) return OpResult::Fail(L"目录联接源必须是目录");
     std::wstring target = dstDir;
-    if (PathExists(target) && opt.autoRename) target = AutoRename(dstDir, L"联接");
+    if (PathExists(target) && opt.autoRename) target = AutoRename(dstDir, L"目录链接");
 
     if (!CreateDirectoryW(ToLongPath(target).c_str(), nullptr)) {
         DWORD err = GetLastError();

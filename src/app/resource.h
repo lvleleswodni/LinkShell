@@ -79,19 +79,7 @@
 #define IDC_INSPECT_LIST       1312
 
 // —— 第 4 页：设置与集成 ——
-#define IDC_SET_OUTER       1401
-#define IDC_SET_RELATIVE    1402
-#define IDC_SET_BACKUP      1403
-#define IDC_SET_LOGGING     1404
-#define IDC_SET_REMOTE      1405
-#define IDC_SET_THIRDFS     1406
-#define IDC_SET_SMARTMOVE   1407
 #define IDC_SET_INSTALLDIR  1410
-#define IDC_SET_SCOPE_HKCU  1411
-#define IDC_SET_SCOPE_HKLM  1412
-#define IDC_SET_CTX         1413
-#define IDC_SET_PROPSHEET   1414
-#define IDC_SET_OVERLAY     1415
 #define IDC_SET_INSTALL     1416
 #define IDC_SET_UNINSTALL   1417
 #define IDC_SET_RESTART     1418

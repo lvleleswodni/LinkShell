@@ -69,12 +69,20 @@ void SetBool(const std::wstring& name, bool value) {
 }
 
 std::wstring GetInstallDir() {
+    wchar_t common[MAX_PATH] = {0};
+    std::wstring def = L"C:\\ProgramData\\LinkShell";
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_APPDATA, nullptr, 0, common)))
+        def = std::wstring(common) + L"\\LinkShell";
+
     std::wstring dir = GetString(L"InstallDir", L"");
-    if (!dir.empty()) return dir;
-    wchar_t buf[MAX_PATH] = {0};
-    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, buf)))
-        return std::wstring(buf) + L"\\LinkShell";
-    return L"C:\\LinkShell";
+    if (dir.empty()) return def;
+    // 旧版本默认安装在当前用户目录，自动迁移到所有用户目录。
+    wchar_t local[MAX_PATH] = {0};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local))) {
+        std::wstring old = std::wstring(local) + L"\\LinkShell";
+        if (_wcsicmp(dir.c_str(), old.c_str()) == 0) return def;
+    }
+    return dir;
 }
 
 } // namespace Config

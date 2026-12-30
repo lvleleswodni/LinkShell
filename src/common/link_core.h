@@ -79,7 +79,7 @@ OpResult EnumHardlinks(const std::wstring& file, std::vector<std::wstring>& sibl
 OpResult DeleteLink(const std::wstring& path);
 
 // 自动重命名：若 dst 已存在，则生成 "名称 - 类型.扩展名"、"名称 - 类型 (2).扩展名"。
-// kind 例如 L"硬链接" / L"联接" / L"符号链接" / L"克隆" / L"副本"。
+// kind 例如 L"硬链接" / L"目录链接" / L"符号链接" / L"克隆" / L"副本"。
 std::wstring AutoRename(const std::wstring& dst, const std::wstring& kind);
 
 // 检测文件系统是否支持硬链接（NTFS 或配置的第三方 FS）。

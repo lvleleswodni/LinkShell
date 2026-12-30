@@ -108,16 +108,7 @@ void InitPageControls(HWND hMain) {
     CheckDlgButton(p1, IDC_CLONE_RELATIVE, BST_CHECKED);
 
     // 第 4 页。
-    FillCombo(GetDlgItem(p3, IDC_SET_OUTER), outers, 3, 0);
-    CheckDlgButton(p3, IDC_SET_RELATIVE, BST_CHECKED);
-    CheckDlgButton(p3, IDC_SET_SCOPE_HKCU, BST_CHECKED);
-    CheckDlgButton(p3, IDC_SET_CTX, BST_CHECKED);
-    CheckDlgButton(p3, IDC_SET_PROPSHEET, BST_CHECKED);
-    CheckDlgButton(p3, IDC_SET_OVERLAY, BST_CHECKED);
     SetDlgItemTextW(p3, IDC_SET_INSTALLDIR, ls::Config::GetInstallDir().c_str());
-    SetDlgItemTextW(p3, IDC_SET_THIRDFS, L"Btrfs");
-    if (ls::Config::GetBool(L"Logging", false))
-        CheckDlgButton(p3, IDC_SET_LOGGING, BST_CHECKED);
 }
 
 // —— 第 1 页：创建链接 ——
@@ -300,7 +291,11 @@ void UnregisterShellExtRegistry() {
         L"Software\\Classes\\Directory\\shellex\\ContextMenuHandlers\\LinkShell",
         L"Software\\Classes\\Directory\\Background\\shellex\\ContextMenuHandlers\\LinkShell",
         L"Software\\Classes\\Drive\\shellex\\ContextMenuHandlers\\LinkShell"};
-    for (auto k : keys) RegDeleteTreeW(HKEY_CURRENT_USER, k);
+    // 清理所有用户的注册项，并清理旧版当前用户注册。
+    for (auto k : keys) {
+        RegDeleteTreeW(HKEY_LOCAL_MACHINE, k);
+        RegDeleteTreeW(HKEY_CURRENT_USER, k);
+    }
     HKEY h;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\LinkShell", 0, KEY_SET_VALUE, &h) == ERROR_SUCCESS) {
         RegDeleteValueW(h, L"PickedSources");
@@ -313,16 +308,15 @@ std::wstring DoShellExt(HWND hMain, bool install) {
     HWND p3 = g_ui.hPages[3];
     std::wstring dir = GetEditText(p3, IDC_SET_INSTALLDIR);
     if (dir.empty()) dir = ls::Config::GetInstallDir();
-    ls::CreateDirectoryRecursive(dir);
 
     if (!install) {
         // 卸载只需清理注册项，不读取或覆盖已安装的 DLL。
         UnregisterShellExtRegistry();
         ls::Config::SetString(L"InstallDir", dir);
-        ls::Config::SetBool(L"Logging", IsDlgButtonChecked(p3, IDC_SET_LOGGING) == BST_CHECKED);
-        ls::Log::SetEnabled(ls::Config::GetBool(L"Logging", false));
         return std::wstring();
     }
+
+    ls::CreateDirectoryRecursive(dir);
 
     // 安装时记录主程序路径，并复制一份到扩展目录，供右键菜单按需静默提权调用。
     wchar_t selfPath[MAX_PATH] = {0};
@@ -368,8 +362,6 @@ std::wstring DoShellExt(HWND hMain, bool install) {
 
     // 保存设置。
     ls::Config::SetString(L"InstallDir", dir);
-    ls::Config::SetBool(L"Logging", IsDlgButtonChecked(p3, IDC_SET_LOGGING) == BST_CHECKED);
-    ls::Log::SetEnabled(ls::Config::GetBool(L"Logging", false));
     return std::wstring();
 }
 

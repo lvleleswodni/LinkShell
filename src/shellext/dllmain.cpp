@@ -14,11 +14,18 @@ std::wstring ClsidToString(const CLSID& id) {
     return buf;
 }
 
+const wchar_t* kHandlerKeys[] = {
+    L"*\\shellex\\ContextMenuHandlers\\LinkShell",
+    L"Directory\\shellex\\ContextMenuHandlers\\LinkShell",
+    L"Directory\\Background\\shellex\\ContextMenuHandlers\\LinkShell",
+    L"Drive\\shellex\\ContextMenuHandlers\\LinkShell"};
+
+// 右键菜单只为所有用户安装，注册到 HKLM\Software\Classes。
 bool SetRegistryKey(const std::wstring& key, const std::wstring& value) {
     HKEY h;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE,
                         (L"Software\\Classes\\" + key).c_str(), 0, nullptr, 0,
-                        KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS)
+                        KEY_WRITE | KEY_WOW64_64KEY, nullptr, &h, nullptr) != ERROR_SUCCESS)
         return false;
     LONG r = RegSetValueExW(h, nullptr, 0, REG_SZ, (const BYTE*)value.c_str(),
                             (DWORD)((value.size() + 1) * sizeof(wchar_t)));
@@ -29,9 +36,9 @@ bool SetRegistryKey(const std::wstring& key, const std::wstring& value) {
 bool SetRegistryValue(const std::wstring& key, const std::wstring& name,
                       const std::wstring& value) {
     HKEY h;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER,
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE,
                         (L"Software\\Classes\\" + key).c_str(), 0, nullptr, 0,
-                        KEY_WRITE, nullptr, &h, nullptr) != ERROR_SUCCESS)
+                        KEY_WRITE | KEY_WOW64_64KEY, nullptr, &h, nullptr) != ERROR_SUCCESS)
         return false;
     LONG r = RegSetValueExW(h, name.c_str(), 0, REG_SZ, (const BYTE*)value.c_str(),
                             (DWORD)((value.size() + 1) * sizeof(wchar_t)));
@@ -39,9 +46,11 @@ bool SetRegistryValue(const std::wstring& key, const std::wstring& name,
     return r == ERROR_SUCCESS;
 }
 
-bool DeleteRegistryKey(const std::wstring& key) {
-    RegDeleteKeyW(HKEY_CURRENT_USER, (L"Software\\Classes\\" + key).c_str());
-    return true;
+void DeleteAllRegistrationKeys(HKEY root) {
+    std::wstring clsid = ClsidToString(CLSID_LinkShellExt);
+    RegDeleteTreeW(root, (L"Software\\Classes\\CLSID\\" + clsid).c_str());
+    for (auto& h : kHandlerKeys)
+        RegDeleteTreeW(root, (L"Software\\Classes\\" + std::wstring(h)).c_str());
 }
 
 // COM 类工厂。
@@ -117,26 +126,16 @@ STDAPI DllRegisterServer() {
     ok &= SetRegistryValue(L"CLSID\\" + clsid + L"\\InprocServer32", L"ThreadingModel",
                            L"Apartment");
 
-    const wchar_t* handlers[] = {
-        L"*\\shellex\\ContextMenuHandlers\\LinkShell",
-        L"Directory\\shellex\\ContextMenuHandlers\\LinkShell",
-        L"Directory\\Background\\shellex\\ContextMenuHandlers\\LinkShell",
-        L"Drive\\shellex\\ContextMenuHandlers\\LinkShell"};
-    for (auto& h : handlers)
+    for (auto& h : kHandlerKeys)
         ok &= SetRegistryKey(std::wstring(h), clsid);
-    return ok ? S_OK : E_FAIL;
+    if (!ok) return E_FAIL;
+    // 清理旧版写入 HKCU 的注册，避免重复菜单。
+    DeleteAllRegistrationKeys(HKEY_CURRENT_USER);
+    return S_OK;
 }
 
 STDAPI DllUnregisterServer() {
-    std::wstring clsid = ClsidToString(CLSID_LinkShellExt);
-    const wchar_t* handlers[] = {
-        L"*\\shellex\\ContextMenuHandlers\\LinkShell",
-        L"Directory\\shellex\\ContextMenuHandlers\\LinkShell",
-        L"Directory\\Background\\shellex\\ContextMenuHandlers\\LinkShell",
-        L"Drive\\shellex\\ContextMenuHandlers\\LinkShell"};
-    for (auto& h : handlers)
-        DeleteRegistryKey(std::wstring(h));
-    DeleteRegistryKey(L"CLSID\\" + clsid + L"\\InprocServer32");
-    DeleteRegistryKey(L"CLSID\\" + clsid);
+    DeleteAllRegistrationKeys(HKEY_LOCAL_MACHINE);
+    DeleteAllRegistrationKeys(HKEY_CURRENT_USER);
     return S_OK;
 }
