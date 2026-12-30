@@ -81,35 +81,39 @@ void LvClear(HWND lv) {
 }
 
 void LvAdd(HWND lv, const std::wstring& col1, const std::wstring& col2) {
+    // 两列列表：第 1 列显示类型（col2），第 2 列显示路径（col1）；单列列表只显示路径。
+    bool twoCols = Header_GetItemCount(ListView_GetHeader(lv)) > 1;
+    int pathCol = twoCols ? 1 : 0;
     // 同一路径只添加一次，重复添加时合并（忽略大小写与结尾反斜杠）。
     std::wstring norm = ls::TrimTrailingSlash(col1);
     int count = ListView_GetItemCount(lv);
     for (int i = 0; i < count; ++i) {
         wchar_t buf[4096] = {0};
-        ListView_GetItemText(lv, i, 0, buf, 4096);
+        ListView_GetItemText(lv, i, pathCol, buf, 4096);
         if (_wcsicmp(ls::TrimTrailingSlash(buf).c_str(), norm.c_str()) == 0) return;
     }
     LVITEMW item;
     item.mask = LVIF_TEXT;
     item.iItem = ListView_GetItemCount(lv);
     item.iSubItem = 0;
-    item.pszText = (LPWSTR)col1.c_str();
+    item.pszText = (LPWSTR)(twoCols ? col2.c_str() : col1.c_str());
     int idx = ListView_InsertItem(lv, &item);
-    if (idx >= 0) {
+    if (idx >= 0 && twoCols) {
         item.mask = LVIF_TEXT;
         item.iItem = idx;
         item.iSubItem = 1;
-        item.pszText = (LPWSTR)col2.c_str();
+        item.pszText = (LPWSTR)col1.c_str();
         ListView_SetItem(lv, &item);
     }
 }
 
 std::vector<std::wstring> LvGetSelected(HWND lv) {
     std::vector<std::wstring> out;
+    int pathCol = Header_GetItemCount(ListView_GetHeader(lv)) > 1 ? 1 : 0;
     int i = -1;
     while ((i = ListView_GetNextItem(lv, i, LVNI_SELECTED)) != -1) {
         wchar_t buf[4096] = {0};
-        ListView_GetItemText(lv, i, 0, buf, 4096);
+        ListView_GetItemText(lv, i, pathCol, buf, 4096);
         out.push_back(buf);
     }
     return out;

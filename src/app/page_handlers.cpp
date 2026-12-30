@@ -21,13 +21,14 @@ void FillCombo(HWND combo, const wchar_t* const* items, int count, int sel) {
     SendMessageW(combo, CB_SETCURSEL, sel, 0);
 }
 
-// 从 ListView 读取全部路径。
+// 从 ListView 读取全部路径（两列时路径在第 2 列，单列时为第 1 列）。
 std::vector<std::wstring> LvGetAll(HWND lv) {
     std::vector<std::wstring> out;
+    int pathCol = Header_GetItemCount(ListView_GetHeader(lv)) > 1 ? 1 : 0;
     int n = ListView_GetItemCount(lv);
     for (int i = 0; i < n; ++i) {
         wchar_t buf[4096] = {0};
-        ListView_GetItemText(lv, i, 0, buf, 4096);
+        ListView_GetItemText(lv, i, pathCol, buf, 4096);
         out.push_back(buf);
     }
     return out;
@@ -60,20 +61,33 @@ void InitPageControls(HWND hMain) {
     HWND p2 = g_ui.hPages[2];
     HWND p3 = g_ui.hPages[3];
 
-    // 列表列。
+    // 列表列：类型在前，路径在后，路径列铺满剩余宽度。
     HWND lv0 = GetDlgItem(p0, IDC_LINK_LIST);
     ListView_SetExtendedListViewStyle(lv0, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-    LvAddCol(lv0, L"路径", 160, 0);
-    LvAddCol(lv0, L"类型", 50, 1);
+    LvAddCol(lv0, L"类型", 48, 0);
+    LvAddCol(lv0, L"路径", 240, 1);
 
     HWND lv1 = GetDlgItem(p1, IDC_CLONE_LIST);
     ListView_SetExtendedListViewStyle(lv1, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-    LvAddCol(lv1, L"路径", 160, 0);
-    LvAddCol(lv1, L"类型", 50, 1);
+    LvAddCol(lv1, L"类型", 48, 0);
+    LvAddCol(lv1, L"路径", 240, 1);
 
     HWND lv2 = GetDlgItem(p2, IDC_INSPECT_LIST);
     ListView_SetExtendedListViewStyle(lv2, LVS_EX_FULLROWSELECT);
     LvAddCol(lv2, L"硬链接兄弟路径", 300, 0);
+
+    // 路径列按列表实际宽度铺满，避免默认宽度截断路径。
+    HWND lists[3] = {lv0, lv1, lv2};
+    for (int i = 0; i < 3; ++i) {
+        RECT rc;
+        GetClientRect(lists[i], &rc);
+        int w = rc.right - rc.left;
+        int fixed = (i < 2) ? 48 : 0;
+        int pathCol = (i < 2) ? 1 : 0;
+        int fill = w - fixed - 4;
+        if (fill < 80) fill = 80;
+        ListView_SetColumnWidth(lists[i], pathCol, fill);
+    }
 
     // 第 2 页模式组合框。
     static const wchar_t* modes[] = {
