@@ -82,6 +82,12 @@ std::wstring GetInstallDir() {
         std::wstring old = std::wstring(local) + L"\\LinkShell";
         if (_wcsicmp(dir.c_str(), old.c_str()) == 0) return def;
     }
+    // 记录的目录已不存在（如旧版测试残留），视为无效并回落默认目录。
+    DWORD attr = GetFileAttributesW(dir.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        SetString(L"InstallDir", L"");
+        return def;
+    }
     return dir;
 }
 
