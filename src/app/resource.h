@@ -42,8 +42,6 @@
 #define IDC_CLONE_DEST      1205
 #define IDC_CLONE_BROWSE    1206
 #define IDC_CLONE_OUTER     1213
-#define IDC_CLONE_BACKUP    1214
-#define IDC_CLONE_ADS       1215
 #define IDC_CLONE_RUN       1217
 #define IDC_CLONE_MODE      1218
 #define IDC_CLONE_HINT      1219

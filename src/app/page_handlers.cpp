@@ -94,10 +94,8 @@ std::wstring HelpText() {
   展开：将目录链接展开为普通目录。
   裁剪：跳过指向源目录之外的链接。
   拼接：在目标端重建指向原位置的链接。
-备份模式
-  复制源文件的安全描述符。
-复制备用流
-  同时复制 NTFS 备用数据流。
+文件属性
+  复制文件时保留 NTFS 备用数据流，不复制源文件的权限设置。
 
 三、链接检查与属性
 
@@ -297,7 +295,6 @@ void InitPageControls(HWND hMain) {
     FillCombo(GetDlgItem(p1, IDC_CLONE_MODE), modes, 4, 0);
     static const wchar_t* outers[] = {L"展开 (Unroll)", L"裁剪 (Crop)", L"拼接 (Splice)"};
     FillCombo(GetDlgItem(p1, IDC_CLONE_OUTER), outers, 3, 0);
-    CheckDlgButton(p1, IDC_CLONE_ADS, BST_CHECKED);
 
     // 第 4 页。
     SetDlgItemTextW(p3, IDC_SET_INSTALLDIR, ls::Config::GetInstallDir().c_str());
@@ -479,8 +476,9 @@ void PgCloneRun(HWND hMain) {
     opt.outerPolicy = (outer == 1) ? ls::OuterPolicy::Crop
                                     : (outer == 2 ? ls::OuterPolicy::Splice
                                                   : ls::OuterPolicy::Unroll);
-    opt.backupMode = IsDlgButtonChecked(p1, IDC_CLONE_BACKUP) == BST_CHECKED;
-    opt.copyAds = IsDlgButtonChecked(p1, IDC_CLONE_ADS) == BST_CHECKED;
+    // 固定使用安全的默认设置：不复制安全描述符，保留 NTFS 备用数据流。
+    opt.backupMode = false;
+    opt.copyAds = true;
     opt.relativeSymlink = true;
 
     std::wstring msg = std::wstring(modeNames[mode]) + L"已完成。";
