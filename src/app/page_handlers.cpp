@@ -10,7 +10,6 @@
 #include "../common/link_core.h"
 #include "../common/tree_ops.h"
 #include "../common/config.h"
-#include "../common/privilege.h"
 #include "../../third_party/lzma/lzma_resource.h"
 
 namespace {
@@ -118,8 +117,6 @@ void InitPageControls(HWND hMain) {
     SetDlgItemTextW(p3, IDC_SET_THIRDFS, L"Btrfs");
     if (ls::Config::GetBool(L"Logging", false))
         CheckDlgButton(p3, IDC_SET_LOGGING, BST_CHECKED);
-
-    PgSettingsRefreshPriv(hMain);
 }
 
 // —— 第 1 页：创建链接 ——
@@ -291,18 +288,6 @@ void PgInspectOpen(HWND hMain) {
 }
 
 // —— 第 4 页：设置与集成 ——
-
-void PgSettingsRefreshPriv(HWND hMain) {
-    HWND p3 = g_ui.hPages[3];
-    std::wstring txt;
-    if (ls::IsElevated())
-        txt = L"权限：管理员";
-    else
-        txt = L"权限：普通用户";
-    txt += ls::HasSymbolicLinkPrivilege() ? L"\n符号链接特权：已启用"
-                                          : L"\n符号链接特权：未启用";
-    SetDlgItemTextW(p3, IDC_SET_PRIV, txt.c_str());
-}
 
 namespace {
 

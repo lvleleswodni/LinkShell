@@ -163,7 +163,6 @@ static void SwitchPage(HWND hDlg, int page) {
     for (int i = 0; i < 4; ++i) {
         ShowWindow(g_ui.hPages[i], i == page ? SW_SHOW : SW_HIDE);
     }
-    if (page == 3) PgSettingsRefreshPriv(hDlg);
 }
 
 static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
@@ -339,10 +338,6 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
 
         // —— 第 4 页：设置与集成 ——
-        case IDC_SET_ELEVATE: {
-            if (ls::RelaunchAsAdmin(hDlg, L"")) EndDialog(hDlg, 0);
-            return TRUE;
-        }
         case IDC_SET_INSTALL:
             PgSettingsInstall(hDlg);
             return TRUE;

@@ -51,4 +51,3 @@ void PgInspectApply(HWND hMain);
 void PgInspectOpen(HWND hMain);
 void PgSettingsInstall(HWND hMain);
 void PgSettingsUninstall(HWND hMain);
-void PgSettingsRefreshPriv(HWND hMain);
