@@ -1,4 +1,7 @@
+archive/
 build/
+temp/
+.trae/
 *.o
 *.lzma
 *.log

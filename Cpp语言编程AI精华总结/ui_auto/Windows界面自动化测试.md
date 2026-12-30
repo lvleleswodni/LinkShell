@@ -1,6 +1,0 @@
-- 纯功能验证优先使用目标软件的命令行模式（如果提供）；需要验证图形界面交互、控件显隐、弹窗和布局时，再使用界面自动化脚本。
-- 图形界面子系统程序（`-mwindows` 编译）在 PowerShell 中必须用 `& "<exe>" <参数> | Out-Host` 或 `Start-Process -Wait -PassThru` 才能同步等待并取得 `$LASTEXITCODE` 或 `ExitCode`，直接用 `&` 调用不会等待；管道输出中文前先设置 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`。
-- 需要自动化测试或操作本机 Windows 桌面软件界面时，使用 `Win32UiAuto.ps1`（UTF-8 BOM）。在 PowerShell 中先 `. "<路径>\Win32UiAuto.ps1"`，再调用其中函数：Start-UiApp、Get-UiMainWindow、Wait-UiDialog、Get-UiControl、Get-UiControls、Get-UiControlText、Set-UiControlText、Invoke-UiButton、Send-UiCommand、Set-UiComboSelection、Get-UiDialogContent、Close-UiWindow、Wait-UiProcessExit、Stop-UiProcess。
-- 详细用法、函数参数与注意事项见 `Win32UiAuto使用说明.md`；操作未知软件时先 `Get-UiControls` 枚举 Id、ClassName、Text、Visible，不要盲目猜控件 ID。
-- 要点：读取子控件文字必须走 `Get-UiControlText`（内部 `WM_GETTEXT`）；点击按钮后若程序会弹窗，用 `Wait-UiDialog`（#32770）等待并用 `Get-UiDialogContent` 读取正文、`Close-UiWindow` 关闭；目标程序与 PowerShell 权限级别须一致；高 DPI 下需要截图或坐标点击时脚本进程先声明 DPI 感知；测试结束必须关闭主窗口、确认进程退出并清理测试临时文件。
-- 自动化测试脚本与测试产物放在系统临时目录，测试结束清理，不要写入目标项目的只读或受保护目录，也不要在用户工作区留下测试脚本和测试产物；所有新建 PowerShell 脚本保存为 UTF-8 BOM。
