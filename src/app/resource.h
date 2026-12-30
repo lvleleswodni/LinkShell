@@ -27,7 +27,6 @@
 #define IDC_LINK_CLEAR      1106
 #define IDC_LINK_DEST       1107
 #define IDC_LINK_BROWSE     1108
-#define IDC_LINK_NAME       1109
 #define IDC_LINK_RUN        1118
 #define IDC_LINK_BTN_HARD   1120
 #define IDC_LINK_BTN_JUNC   1121

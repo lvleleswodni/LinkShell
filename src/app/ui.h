@@ -31,7 +31,8 @@ void UiSetProgress(double fraction);
 void UiSetBusy(bool busy);
 
 // 启动后台任务：fn 返回空串表示成功，否则为错误信息。
-void StartWorker(std::function<std::wstring()> fn);
+// successMsg 非空时，任务成功后以信息框提示。
+void StartWorker(std::function<std::wstring()> fn, const std::wstring& successMsg = L"");
 
 // —— 页面辅助 ——
 // 初始化各页面的组合框、列表列等。

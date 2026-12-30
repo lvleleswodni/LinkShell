@@ -138,18 +138,20 @@ void PgLinkRun(HWND hMain, int type) {
         MessageBoxW(hMain, L"请指定目标目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
         return;
     }
-    std::wstring name = GetEditText(p0, IDC_LINK_NAME);
     // 强制自动重命名，避免覆盖或破坏同名文件/文件夹；符号链接优先使用相对路径。
     ls::LinkOptions opt;
     opt.autoRename = true;
     opt.relativeSymlink = true;
 
+    const wchar_t* typeName = (type == 0) ? L"硬链接" : (type == 1 ? L"目录联接" : L"符号链接");
+    wchar_t msg[128] = {0};
+    swprintf(msg, 128, L"已创建 %u 个%s。", (unsigned)sources.size(), typeName);
+
     UiLog(L"开始创建链接...");
-    StartWorker([sources, dest, name, type, opt]() -> std::wstring {
+    StartWorker([sources, dest, type, opt]() -> std::wstring {
         for (auto& src : sources) {
             if (g_ui.cancel.load()) return L"已取消";
-            std::wstring linkName = name.empty() ? ls::GetFileName(src) : name;
-            std::wstring dst = ls::JoinPath(dest, linkName);
+            std::wstring dst = ls::JoinPath(dest, ls::GetFileName(src));
             ls::OpResult r;
             switch (type) {
             case 0: r = ls::CreateHardlink(src, dst, opt); break;
@@ -160,7 +162,7 @@ void PgLinkRun(HWND hMain, int type) {
             if (!r.ok) return r.error;
         }
         return std::wstring();
-    });
+    }, msg);
 }
 
 // —— 第 2 页：克隆与智能同步 ——

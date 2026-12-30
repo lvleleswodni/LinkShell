@@ -46,14 +46,22 @@ void UiSetBusy(bool busy) {
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_UNINSTALL), !busy);
 }
 
-void StartWorker(std::function<std::wstring()> fn) {
+// 后台任务完成后投递给主线程的结果。
+struct WorkerDone {
+    std::wstring error;
+    std::wstring success;
+};
+
+void StartWorker(std::function<std::wstring()> fn, const std::wstring& successMsg) {
     g_ui.busy = true;
     g_ui.cancel = false;
     UiSetBusy(true);
     UiSetProgress(0.0);
-    std::thread([fn]() {
-        std::wstring err = fn();
-        PostMessageW(g_ui.hMain, WM_APP_DONE, 0, (LPARAM)new std::wstring(err));
+    std::thread([fn, successMsg]() {
+        WorkerDone* done = new WorkerDone;
+        done->error = fn();
+        done->success = successMsg;
+        PostMessageW(g_ui.hMain, WM_APP_DONE, 0, (LPARAM)done);
     }).detach();
 }
 
@@ -442,22 +450,24 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_APP_DONE: {
-        std::wstring* err = (std::wstring*)lp;
-        if (err) {
-            if (err->empty()) {
-                UiStatus(L"完成");
-                UiLog(L"操作完成。");
-            } else {
-                UiStatus(L"失败");
-                UiLog(L"错误: " + *err);
-                MessageBoxW(hDlg, err->c_str(), L"LinkShell", MB_OK | MB_ICONERROR);
-            }
-            delete err;
+        WorkerDone* done = (WorkerDone*)lp;
+        bool failed = done && !done->error.empty();
+        if (failed) {
+            UiStatus(L"失败");
+            UiLog(L"错误: " + done->error);
+            MessageBoxW(hDlg, done->error.c_str(), L"LinkShell", MB_OK | MB_ICONERROR);
+        } else {
+            UiStatus(L"完成");
+            UiLog(L"操作完成。");
         }
+        std::wstring success = done ? done->success : std::wstring();
+        delete done;
         g_ui.busy = false;
         UiSetBusy(false);
         UpdateLinkButtons(hDlg);
         UiSetProgress(1.0);
+        if (!failed && !success.empty())
+            MessageBoxW(hDlg, success.c_str(), L"LinkShell", MB_OK | MB_ICONINFORMATION);
         return TRUE;
     }
     }
