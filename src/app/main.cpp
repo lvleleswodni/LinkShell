@@ -1,0 +1,410 @@
+#include <windows.h>
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <thread>
+#include <string>
+#include <vector>
+#include "resource.h"
+#include "ui.h"
+#include "cli.h"
+#include "../common/win_path.h"
+#include "../common/privilege.h"
+
+UiState g_ui;
+
+// —— 公共 UI 辅助 ——
+
+void UiLog(const std::wstring& line) {
+    HWND lv = GetDlgItem(g_ui.hMain, IDC_LOG);
+    int len = GetWindowTextLengthW(lv);
+    SendMessageW(lv, EM_SETSEL, len, len);
+    std::wstring text = line + L"\r\n";
+    SendMessageW(lv, EM_REPLACESEL, FALSE, (LPARAM)text.c_str());
+}
+
+void UiStatus(const std::wstring& text) {
+    SetDlgItemTextW(g_ui.hMain, IDC_STATUS, text.c_str());
+}
+
+void UiSetProgress(double fraction) {
+    if (!g_ui.hProgress) return;
+    int pos = (int)(fraction * 1000.0);
+    if (pos < 0) pos = 0;
+    if (pos > 1000) pos = 1000;
+    SendMessageW(g_ui.hProgress, PBM_SETPOS, (WPARAM)pos, 0);
+}
+
+void UiSetBusy(bool busy) {
+    EnableWindow(GetDlgItem(g_ui.hMain, IDC_BTN_CANCEL), busy);
+    // 禁用各页执行按钮。
+    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_RUN), !busy);
+    EnableWindow(GetDlgItem(g_ui.hPages[1], IDC_CLONE_RUN), !busy);
+    EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_INSTALL), !busy);
+    EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_UNINSTALL), !busy);
+}
+
+void StartWorker(std::function<std::wstring()> fn) {
+    g_ui.busy = true;
+    g_ui.cancel = false;
+    UiSetBusy(true);
+    UiSetProgress(0.0);
+    std::thread([fn]() {
+        std::wstring err = fn();
+        PostMessageW(g_ui.hMain, WM_APP_DONE, 0, (LPARAM)new std::wstring(err));
+    }).detach();
+}
+
+// —— ListView 辅助 ——
+
+void LvAddCol(HWND lv, const wchar_t* text, int width, int index) {
+    LVCOLUMNW col;
+    col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+    col.pszText = (LPWSTR)text;
+    col.cx = width;
+    col.iSubItem = index;
+    ListView_InsertColumn(lv, index, &col);
+}
+
+void LvClear(HWND lv) {
+    ListView_DeleteAllItems(lv);
+}
+
+void LvAdd(HWND lv, const std::wstring& col1, const std::wstring& col2) {
+    LVITEMW item;
+    item.mask = LVIF_TEXT;
+    item.iItem = ListView_GetItemCount(lv);
+    item.iSubItem = 0;
+    item.pszText = (LPWSTR)col1.c_str();
+    int idx = ListView_InsertItem(lv, &item);
+    if (idx >= 0) {
+        item.mask = LVIF_TEXT;
+        item.iItem = idx;
+        item.iSubItem = 1;
+        item.pszText = (LPWSTR)col2.c_str();
+        ListView_SetItem(lv, &item);
+    }
+}
+
+std::vector<std::wstring> LvGetSelected(HWND lv) {
+    std::vector<std::wstring> out;
+    int i = -1;
+    while ((i = ListView_GetNextItem(lv, i, LVNI_SELECTED)) != -1) {
+        wchar_t buf[4096] = {0};
+        ListView_GetItemText(lv, i, 0, buf, 4096);
+        out.push_back(buf);
+    }
+    return out;
+}
+
+// —— 子页面对话框过程（转发消息给主对话框 + 白底） ——
+
+static std::wstring PickFolder(HWND owner, const wchar_t* title) {
+    BROWSEINFOW bi = {0};
+    bi.hwndOwner = owner;
+    bi.lpszTitle = title;
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    if (!pidl) return L"";
+    wchar_t buf[MAX_PATH];
+    std::wstring out;
+    if (SHGetPathFromIDListW(pidl, buf)) out = buf;
+    CoTaskMemFree(pidl);
+    return out;
+}
+
+static std::vector<std::wstring> PickFiles(HWND owner) {
+    std::vector<std::wstring> out;
+    std::vector<wchar_t> buf(MAX_PATH * 16, 0);
+    OPENFILENAMEW ofn = {sizeof(ofn)};
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"所有文件\0*.*\0";
+    ofn.lpstrFile = buf.data();
+    ofn.nMaxFile = (DWORD)buf.size();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+    if (GetOpenFileNameW(&ofn)) {
+        LPWSTR p = buf.data() + ofn.nFileOffset;
+        if (p[0] == L'\0') {
+            std::wstring dir = buf.data();
+            p++;
+            while (*p) {
+                out.push_back(ls::JoinPath(dir, p));
+                p += wcslen(p) + 1;
+            }
+        } else {
+            out.push_back(buf.data());
+        }
+    }
+    return out;
+}
+
+static INT_PTR CALLBACK PageDlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_COMMAND:
+    case WM_NOTIFY:
+        return SendMessageW(GetParent(hDlg), msg, wp, lp);
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORDLG:
+    case WM_CTLCOLORBTN: {
+        HDC dc = (HDC)wp;
+        SetBkColor(dc, RGB(255, 255, 255));
+        return (LRESULT)GetStockObject(WHITE_BRUSH);
+    }
+    }
+    return DefWindowProcW(hDlg, msg, wp, lp);
+}
+
+// —— 主对话框过程 ——
+
+static void SwitchPage(HWND hDlg, int page) {
+    g_ui.curPage = page;
+    for (int i = 0; i < 4; ++i) {
+        ShowWindow(g_ui.hPages[i], i == page ? SW_SHOW : SW_HIDE);
+    }
+    if (page == 3) PgSettingsRefreshPriv(hDlg);
+}
+
+static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_INITDIALOG: {
+        g_ui.hMain = hDlg;
+        g_ui.hTab = GetDlgItem(hDlg, IDC_TAB);
+        g_ui.hProgress = GetDlgItem(hDlg, IDC_PROGRESS);
+        g_ui.hStatus = GetDlgItem(hDlg, IDC_STATUS);
+        g_ui.hLog = GetDlgItem(hDlg, IDC_LOG);
+
+        SendMessageW(g_ui.hProgress, PBM_SETRANGE32, 0, 1000);
+
+        // 插入标签。
+        const wchar_t* titles[] = {L"创建链接", L"克隆与智能同步", L"链接检查与属性",
+                                   L"设置与集成"};
+        for (int i = 0; i < 4; ++i) {
+            TCITEMW ti;
+            ti.mask = TCIF_TEXT;
+            ti.pszText = (LPWSTR)titles[i];
+            TabCtrl_InsertItem(g_ui.hTab, i, &ti);
+        }
+
+        // 创建 4 个子页面。
+        int pageIds[4] = {IDD_PAGE_LINK, IDD_PAGE_CLONE, IDD_PAGE_INSPECT, IDD_PAGE_SETTINGS};
+        HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(hDlg, GWLP_HINSTANCE);
+        for (int i = 0; i < 4; ++i) {
+            g_ui.hPages[i] = CreateDialogParamW(inst, MAKEINTRESOURCEW(pageIds[i]), hDlg,
+                                                PageDlgProc, 0);
+        }
+
+        // 定位页面到 Tab 内容区。
+        RECT rc;
+        GetClientRect(g_ui.hTab, &rc);
+        TabCtrl_AdjustRect(g_ui.hTab, FALSE, &rc);
+        MapWindowPoints(g_ui.hTab, hDlg, (LPPOINT)&rc, 2);
+        for (int i = 0; i < 4; ++i) {
+            SetWindowPos(g_ui.hPages[i], HWND_TOP, rc.left, rc.top,
+                         rc.right - rc.left, rc.bottom - rc.top,
+                         SWP_HIDEWINDOW);
+        }
+
+        InitPageControls(hDlg);
+        SwitchPage(hDlg, 0);
+        UiStatus(L"就绪");
+        return TRUE;
+    }
+
+    case WM_NOTIFY: {
+        NMHDR* nm = (NMHDR*)lp;
+        if (nm->idFrom == IDC_TAB && nm->code == TCN_SELCHANGE) {
+            SwitchPage(hDlg, TabCtrl_GetCurSel(g_ui.hTab));
+            return TRUE;
+        }
+        break;
+    }
+
+    case WM_DROPFILES: {
+        HDROP drop = (HDROP)wp;
+        UINT n = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        HWND lv = (g_ui.curPage == 0) ? GetDlgItem(g_ui.hPages[0], IDC_LINK_LIST)
+                                      : GetDlgItem(g_ui.hPages[1], IDC_CLONE_LIST);
+        for (UINT i = 0; i < n; ++i) {
+            wchar_t buf[MAX_PATH * 4];
+            DragQueryFileW(drop, i, buf, MAX_PATH * 4);
+            LvAdd(lv, buf, ls::IsDirectory(buf) ? L"目录" : L"文件");
+        }
+        DragFinish(drop);
+        return TRUE;
+    }
+
+    case WM_COMMAND: {
+        WORD id = LOWORD(wp);
+        HWND linkLv = GetDlgItem(g_ui.hPages[0], IDC_LINK_LIST);
+        HWND cloneLv = GetDlgItem(g_ui.hPages[1], IDC_CLONE_LIST);
+        switch (id) {
+        case IDCANCEL:
+            if (g_ui.busy) g_ui.cancel = true;
+            EndDialog(hDlg, 0);
+            return TRUE;
+
+        case IDC_BTN_CANCEL:
+            if (g_ui.busy) {
+                g_ui.cancel = true;
+                UiStatus(L"正在取消...");
+            }
+            return TRUE;
+
+        case IDC_BTN_CLEARLOG:
+            SetDlgItemTextW(hDlg, IDC_LOG, L"");
+            return TRUE;
+
+        // —— 第 1 页：创建链接 ——
+        case IDC_LINK_ADD_FILE: {
+            for (auto& f : PickFiles(hDlg)) LvAdd(linkLv, f, L"文件");
+            return TRUE;
+        }
+        case IDC_LINK_ADD_DIR: {
+            std::wstring d = PickFolder(hDlg, L"选择要链接的目录");
+            if (!d.empty()) LvAdd(linkLv, d, L"目录");
+            return TRUE;
+        }
+        case IDC_LINK_ADD_VOL: {
+            std::wstring v = PickFolder(hDlg, L"选择要挂载的卷（展开“此电脑”选择卷根目录）");
+            if (!v.empty()) LvAdd(linkLv, v, L"卷");
+            return TRUE;
+        }
+        case IDC_LINK_REMOVE: {
+            int i = -1;
+            while ((i = ListView_GetNextItem(linkLv, i, LVNI_SELECTED)) != -1)
+                ListView_DeleteItem(linkLv, i);
+            return TRUE;
+        }
+        case IDC_LINK_CLEAR:
+            LvClear(linkLv);
+            return TRUE;
+        case IDC_LINK_BROWSE: {
+            std::wstring d = PickFolder(hDlg, L"选择目标目录");
+            if (!d.empty()) SetDlgItemTextW(g_ui.hPages[0], IDC_LINK_DEST, d.c_str());
+            return TRUE;
+        }
+        case IDC_LINK_RUN:
+            PgLinkRun(hDlg);
+            return TRUE;
+
+        // —— 第 2 页：克隆与智能同步 ——
+        case IDC_CLONE_ADD: {
+            std::wstring d = PickFolder(hDlg, L"选择源目录");
+            if (!d.empty()) LvAdd(cloneLv, d, L"目录");
+            return TRUE;
+        }
+        case IDC_CLONE_REMOVE: {
+            int i = -1;
+            while ((i = ListView_GetNextItem(cloneLv, i, LVNI_SELECTED)) != -1)
+                ListView_DeleteItem(cloneLv, i);
+            return TRUE;
+        }
+        case IDC_CLONE_CLEAR:
+            LvClear(cloneLv);
+            return TRUE;
+        case IDC_CLONE_BROWSE: {
+            std::wstring d = PickFolder(hDlg, L"选择目标目录");
+            if (!d.empty()) SetDlgItemTextW(g_ui.hPages[1], IDC_CLONE_DEST, d.c_str());
+            return TRUE;
+        }
+        case IDC_CLONE_RUN:
+            PgCloneRun(hDlg);
+            return TRUE;
+
+        // —— 第 3 页：检查与属性 ——
+        case IDC_INSPECT_BROWSE_FILE: {
+            auto files = PickFiles(hDlg);
+            if (!files.empty()) {
+                SetDlgItemTextW(g_ui.hPages[2], IDC_INSPECT_PATH, files[0].c_str());
+                PgInspectLoad(hDlg);
+            }
+            return TRUE;
+        }
+        case IDC_INSPECT_BROWSE_DIR: {
+            std::wstring d = PickFolder(hDlg, L"选择要检查的目录");
+            if (!d.empty()) {
+                SetDlgItemTextW(g_ui.hPages[2], IDC_INSPECT_PATH, d.c_str());
+                PgInspectLoad(hDlg);
+            }
+            return TRUE;
+        }
+        case IDC_INSPECT_BROWSE_TGT: {
+            std::wstring d = PickFolder(hDlg, L"选择新目标");
+            if (!d.empty()) SetDlgItemTextW(g_ui.hPages[2], IDC_INSPECT_TARGET, d.c_str());
+            return TRUE;
+        }
+        case IDC_INSPECT_APPLY:
+            PgInspectApply(hDlg);
+            return TRUE;
+        case IDC_INSPECT_OPEN:
+            PgInspectOpen(hDlg);
+            return TRUE;
+
+        // —— 第 4 页：设置与集成 ——
+        case IDC_SET_ELEVATE: {
+            if (ls::RelaunchAsAdmin(hDlg, L"")) EndDialog(hDlg, 0);
+            return TRUE;
+        }
+        case IDC_SET_INSTALL:
+            PgSettingsInstall(hDlg);
+            return TRUE;
+        case IDC_SET_UNINSTALL:
+            PgSettingsUninstall(hDlg);
+            return TRUE;
+        case IDC_SET_RESTART:
+            ls::RestartExplorer();
+            UiLog(L"已请求重启资源管理器。");
+            return TRUE;
+
+        default:
+            return FALSE;
+        }
+    }
+
+    case WM_APP_DONE: {
+        std::wstring* err = (std::wstring*)lp;
+        if (err) {
+            if (err->empty()) {
+                UiStatus(L"完成");
+                UiLog(L"操作完成。");
+            } else {
+                UiStatus(L"失败");
+                UiLog(L"错误: " + *err);
+                MessageBoxW(hDlg, err->c_str(), L"LinkShell", MB_OK | MB_ICONERROR);
+            }
+            delete err;
+        }
+        g_ui.busy = false;
+        UiSetBusy(false);
+        UiSetProgress(1.0);
+        return TRUE;
+    }
+    }
+    return FALSE;
+}
+
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nCmdShow) {
+    (void)nCmdShow;
+
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    INITCOMMONCONTROLSEX icc;
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES | ICC_LISTVIEW_CLASSES |
+                ICC_PROGRESS_CLASS | ICC_TAB_CLASSES;
+    InitCommonControlsEx(&icc);
+
+    // 命令行分流。
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argc > 1) {
+        int code = RunCli(argc, argv);
+        LocalFree(argv);
+        return code;
+    }
+    if (argv) LocalFree(argv);
+
+    DialogBoxParamW(hInst, MAKEINTRESOURCEW(IDD_MAIN), nullptr, DlgProc, 0);
+    return 0;
+}

@@ -1,0 +1,67 @@
+# =============================================================================
+# 通用 Makefile 片段：构建期 LZMA 压缩内嵌资源 + 发布体积优化（MinGW-w64）
+# =============================================================================
+# 用法：将以下内容按实际项目路径调整后合并进 Makefile。
+# 配套文件：lzma_resource.h / lzma_resource.cpp、lzma/ 子目录（LZMA SDK 最小集
+# 与 lzma.exe）、example_resources.rc。
+#
+# 设计说明：
+# - 资源在【构建阶段】由 lzma.exe 压缩成 build/lzma/*.lzma，再交给 windres
+#   以 RCDATA 嵌入 EXE；运行时由 LzmaResource::LoadRcData / ExtractRcDataToFile
+#   解压。程序保持单进程、单 EXE，不需要外壳。
+# - lzma.exe 使用默认参数即可：输出 LZMA_Alone 13 字节头（含原始大小），
+#   与 LzmaResource 的解压接口匹配；不要加 -eos 或改用 .xz/.7z 容器。
+# - 每个资源单独压缩便于按需解压；如果资源间存在大量重复内容（例如两个
+#   几乎相同的工具 exe），可以先合并成一个自定义未压缩归档再整体压缩，
+#   或运行时写同一份解压数据以节省空间。
+# - 发布版本使用 -Os + 分段 + --gc-sections + -s：精简代码并去掉调试信息/
+#   符号表；实测某 28 MB 项目去掉调试信息后可再减小 2 MB 以上。
+
+CC      := /d/Dev_Env/mingw64/bin/gcc.exe
+CXX     := /d/Dev_Env/mingw64/bin/g++.exe
+WINDRES := /d/Dev_Env/mingw64/bin/windres.exe
+
+SRC_DIR   := src
+BUILD_DIR := build
+LZMA_INC  := third_party/lzma
+LZMA      := $(LZMA_INC)/lzma.exe
+
+# 发布体积优化（如项目需要调试可临时去掉 -s / --gc-sections）
+CXXFLAGS := -Os -std=c++17 -DUNICODE -D_UNICODE -Wall -municode \
+            -ffunction-sections -fdata-sections -I$(LZMA_INC)
+LDFLAGS  := -mwindows -static -s -Wl,--gc-sections -lcomctl32 -lcomdlg32 \
+            -lgdi32 -lshell32 -lshlwapi -lcrypt32 -lole32 -luuid
+
+# 1) LZMA 解码器用 C 编译器单独编译（LzmaDec.c + 头文件来自 LZMA SDK）
+LZMA_OBJ := $(BUILD_DIR)/LzmaDec.o
+$(LZMA_OBJ): $(LZMA_INC)/LzmaDec.c $(LZMA_INC)/LzmaDec.h $(LZMA_INC)/7zTypes.h \
+             $(LZMA_INC)/Compiler.h $(LZMA_INC)/Precomp.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) -Os -Wall -I$(LZMA_INC) -c $< -o $@
+
+# 2) 构建期压缩：把原本要嵌入的文件压成 .lzma
+LZMA_DIR := $(BUILD_DIR)/lzma
+
+# 压缩 tools/ 下所有资源（按需列名，避免把无关文件也压进去）
+LZMA_TOOL_NAMES := my_tool.exe my_lib.dll
+LZMA_TOOLS := $(addprefix $(LZMA_DIR)/,$(addsuffix .lzma,$(LZMA_TOOL_NAMES)))
+
+$(LZMA_DIR)/%.lzma: tools/% $(LZMA)
+	@mkdir -p $(LZMA_DIR)
+	@$(LZMA) e "$<" "$@"
+
+# 压缩内存归档（示例：打包脚本先生成 build/assets.pack）
+LZMA_ARCHIVE := $(LZMA_DIR)/assets.pack.lzma
+$(LZMA_ARCHIVE): $(BUILD_DIR)/assets.pack $(LZMA)
+	@mkdir -p $(LZMA_DIR)
+	@$(LZMA) e "$<" "$@"
+
+# 3) 资源脚本引用 build/lzma/*.lzma（见 example_resources.rc）
+RES_OBJ := $(BUILD_DIR)/app_resources.o
+$(RES_OBJ): $(SRC_DIR)/app_resources.rc $(LZMA_TOOLS) $(LZMA_ARCHIVE) res/app.ico
+	@mkdir -p $(BUILD_DIR)
+	cd $(SRC_DIR) && $(WINDRES) -c 65001 -i app_resources.rc -o ../$(RES_OBJ) -O coff
+
+# 4) 链接时别忘了包含 LZMA 解码器目标文件
+#    $(BIN_TARGET): $(OBJS) $(LZMA_OBJ) $(RES_OBJ)
+#        $(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
