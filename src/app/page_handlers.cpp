@@ -53,6 +53,21 @@ ls::CancelFn MakeCancel() {
     return []() { return g_ui.cancel.load(); };
 }
 
+// 硬链接克隆前提：所有源与目标位于同一分区，且源所在分区支持硬链接。
+// 返回空串表示满足条件，否则返回不可用原因。
+std::wstring CheckHardlinkClone(const std::vector<std::wstring>& sources,
+                                const std::wstring& dest) {
+    bool sameVolume = true;
+    bool fsSupported = true;
+    for (auto& s : sources) {
+        if (!ls::IsSameVolume(s, dest)) sameVolume = false;
+        if (!ls::SupportsHardlink(s)) fsSupported = false;
+    }
+    if (!sameVolume) return L"硬链接克隆要求源和目标位于同一分区。";
+    if (!fsSupported) return L"硬链接克隆仅支持 NTFS 或 ReFS 分区。";
+    return std::wstring();
+}
+
 } // namespace
 
 void InitPageControls(HWND hMain) {
@@ -91,9 +106,8 @@ void InitPageControls(HWND hMain) {
 
     // 第 2 页模式组合框。
     static const wchar_t* modes[] = {
-        L"硬链接克隆", L"符号链接克隆", L"智能复制 (Smart Copy)", L"智能镜像 (Smart Mirror)",
-        L"DeLorean 增量备份", L"智能移动 (Smart Move)"};
-    FillCombo(GetDlgItem(p1, IDC_CLONE_MODE), modes, 6, 0);
+        L"硬链接克隆", L"符号链接克隆", L"智能复制", L"智能镜像"};
+    FillCombo(GetDlgItem(p1, IDC_CLONE_MODE), modes, 4, 0);
     static const wchar_t* outers[] = {L"展开 (Unroll)", L"裁剪 (Crop)", L"拼接 (Splice)"};
     FillCombo(GetDlgItem(p1, IDC_CLONE_OUTER), outers, 3, 0);
     CheckDlgButton(p1, IDC_CLONE_ADS, BST_CHECKED);
@@ -101,8 +115,9 @@ void InitPageControls(HWND hMain) {
     // 第 4 页。
     SetDlgItemTextW(p3, IDC_SET_INSTALLDIR, ls::Config::GetInstallDir().c_str());
 
-    // 初始化第 1 页创建按钮状态（初始隐藏）。
+    // 初始化第 1 页创建按钮与第 2 页执行按钮状态。
     UpdateLinkButtons(hMain);
+    UpdateCloneButtons(hMain);
 }
 
 // —— 第 1 页：创建链接 ——
@@ -136,6 +151,29 @@ void UpdateLinkButtons(HWND hMain) {
     EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_HARD), (hardOk && enabled) ? TRUE : FALSE);
     EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_JUNC), (junOk && enabled) ? TRUE : FALSE);
     EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_SYM), (symOk && enabled) ? TRUE : FALSE);
+}
+
+// 根据模式、已添加源与目标目录，启用/禁用“开始执行”并提示不可用原因。
+void UpdateCloneButtons(HWND hMain) {
+    (void)hMain;
+    HWND p1 = g_ui.hPages[1];
+    if (!p1) return;
+    std::vector<std::wstring> sources = LvGetAll(GetDlgItem(p1, IDC_CLONE_LIST));
+    std::wstring dest = GetEditText(p1, IDC_CLONE_DEST);
+    int mode = (int)SendMessageW(GetDlgItem(p1, IDC_CLONE_MODE), CB_GETCURSEL, 0, 0);
+    if (mode < 0) mode = 0;
+
+    bool ready = !g_ui.busy && !sources.empty() && !dest.empty();
+    std::wstring hint;
+    if (ready && mode == 0) {
+        hint = CheckHardlinkClone(sources, dest);
+        if (!hint.empty()) ready = false;
+    } else if (!g_ui.busy && (sources.empty() || dest.empty())) {
+        hint = L"添加源目录并指定目标目录后可开始执行。";
+    }
+
+    EnableWindow(GetDlgItem(p1, IDC_CLONE_RUN), ready ? TRUE : FALSE);
+    SetDlgItemTextW(p1, IDC_CLONE_HINT, hint.c_str());
 }
 
 void PgLinkRun(HWND hMain, int type) {
@@ -193,12 +231,20 @@ void PgCloneRun(HWND hMain) {
         MessageBoxW(hMain, L"请指定目标目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
         return;
     }
+    static const wchar_t* modeNames[] = {
+        L"硬链接克隆", L"符号链接克隆", L"智能复制", L"智能镜像"};
     int mode = (int)SendMessageW(GetDlgItem(p1, IDC_CLONE_MODE), CB_GETCURSEL, 0, 0);
-    if (mode < 0) mode = 0;
-    if (mode >= 4 && sources.size() > 1) {
-        MessageBoxW(hMain, L"该模式仅支持单个源目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
-        return;
+    if (mode < 0 || mode >= 4) mode = 0;
+
+    // 硬链接克隆要求同分区且支持硬链接；不满足时界面已禁用按钮，这里再兜底校验。
+    if (mode == 0) {
+        std::wstring reason = CheckHardlinkClone(sources, dest);
+        if (!reason.empty()) {
+            MessageBoxW(hMain, reason.c_str(), L"LinkShell", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
     }
+
     int outer = (int)SendMessageW(GetDlgItem(p1, IDC_CLONE_OUTER), CB_GETCURSEL, 0, 0);
 
     ls::TreeOptions opt;
@@ -209,6 +255,7 @@ void PgCloneRun(HWND hMain) {
     opt.copyAds = IsDlgButtonChecked(p1, IDC_CLONE_ADS) == BST_CHECKED;
     opt.relativeSymlink = true;
 
+    std::wstring msg = std::wstring(modeNames[mode]) + L"已完成。";
     UiLog(L"开始执行...");
     StartWorker([sources, dest, mode, opt, hMain]() mutable -> std::wstring {
         auto progress = MakeProgress(hMain);
@@ -218,13 +265,10 @@ void PgCloneRun(HWND hMain) {
         case 0: opt.cloneMode = ls::CloneMode::Hardlink; r = ls::CloneTree(sources, dest, opt, progress, cancel); break;
         case 1: opt.cloneMode = ls::CloneMode::Symlink; r = ls::CloneTree(sources, dest, opt, progress, cancel); break;
         case 2: r = ls::SmartCopy(sources, dest, opt, progress, cancel); break;
-        case 3: r = ls::SmartMirror(sources, dest, opt, progress, cancel); break;
-        case 4: r = ls::DeLoreanCopy(sources[0], dest, opt, progress, cancel); break;
-        case 5: r = ls::SmartMove(sources[0], dest, opt, progress, cancel); break;
-        default: return L"未知模式";
+        default: r = ls::SmartMirror(sources, dest, opt, progress, cancel); break;
         }
         return r.ok ? std::wstring() : r.error;
-    });
+    }, msg);
 }
 
 // —— 第 3 页：检查与属性 ——

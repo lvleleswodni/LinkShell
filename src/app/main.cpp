@@ -41,7 +41,7 @@ void UiSetProgress(double fraction) {
 void UiSetBusy(bool busy) {
     // 禁用各页执行按钮。
     UpdateLinkButtons(g_ui.hMain);
-    EnableWindow(GetDlgItem(g_ui.hPages[1], IDC_CLONE_RUN), !busy);
+    UpdateCloneButtons(g_ui.hMain);
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_INSTALL), !busy);
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_UNINSTALL), !busy);
 }
@@ -312,6 +312,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
             if (g_ui.curPage == 0) UpdateLinkButtons(hDlg);
+            else if (g_ui.curPage == 1) UpdateCloneButtons(hDlg);
         }
         DragFinish(drop);
         return TRUE;
@@ -376,22 +377,38 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         case IDC_CLONE_ADD: {
             std::wstring d = PickFolder(hDlg, L"选择源目录");
             if (!d.empty()) LvAdd(cloneLv, d, L"目录");
+            UpdateCloneButtons(hDlg);
             return TRUE;
         }
         case IDC_CLONE_REMOVE: {
             int i = -1;
             while ((i = ListView_GetNextItem(cloneLv, i, LVNI_SELECTED)) != -1)
                 ListView_DeleteItem(cloneLv, i);
+            UpdateCloneButtons(hDlg);
             return TRUE;
         }
         case IDC_CLONE_CLEAR:
             LvClear(cloneLv);
+            UpdateCloneButtons(hDlg);
             return TRUE;
         case IDC_CLONE_BROWSE: {
             std::wstring d = PickFolder(hDlg, L"选择目标目录");
             if (!d.empty()) SetDlgItemTextW(g_ui.hPages[1], IDC_CLONE_DEST, d.c_str());
+            UpdateCloneButtons(hDlg);
             return TRUE;
         }
+        case IDC_CLONE_DEST:
+            if (HIWORD(wp) == EN_CHANGE) {
+                UpdateCloneButtons(hDlg);
+                return TRUE;
+            }
+            return FALSE;
+        case IDC_CLONE_MODE:
+            if (HIWORD(wp) == CBN_SELCHANGE) {
+                UpdateCloneButtons(hDlg);
+                return TRUE;
+            }
+            return FALSE;
         case IDC_CLONE_RUN:
             PgCloneRun(hDlg);
             return TRUE;
@@ -469,6 +486,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         g_ui.busy = false;
         UiSetBusy(false);
         UpdateLinkButtons(hDlg);
+        UpdateCloneButtons(hDlg);
         UiSetProgress(1.0);
         if (!failed && !success.empty())
             MessageBoxW(hDlg, success.c_str(), L"LinkShell", MB_OK | MB_ICONINFORMATION);

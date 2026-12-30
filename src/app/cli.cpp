@@ -84,8 +84,6 @@ void PrintHelp() {
     CliPrintLine(L"  --clone <源...> <目标目录> [--sym] [--crop|--unroll|--splice] [--backup]");
     CliPrintLine(L"  --copy <源...> <目标目录> [--crop|--unroll|--splice] [--backup] [--ads]");
     CliPrintLine(L"  --mirror <源...> <目标目录> [--crop|--unroll|--splice] [--backup]");
-    CliPrintLine(L"  --delorean <源目录> <目标目录> [--crop|--unroll|--splice]");
-    CliPrintLine(L"  --move <源> <目标>");
     CliPrintLine(L"");
     CliPrintLine(L"检查:");
     CliPrintLine(L"  --enum <文件>        枚举硬链接兄弟");
@@ -256,31 +254,7 @@ int RunSelftest() {
                 L"Smart Mirror 删除多余项");
     }
 
-    // 8. DeLorean Copy（两轮）
-    {
-        std::wstring src = T(c, L"del_src");
-        std::wstring dest = T(c, L"del_dest");
-        ls::CreateDirectoryRecursive(src);
-        WriteTestFile(ls::JoinPath(src, L"f1.txt"), "v1");
-        ls::TreeOptions opt;
-        auto r = ls::DeLoreanCopy(src, dest, opt);
-        c.Check(r.ok, L"DeLorean 首轮快照");
-        WriteTestFile(ls::JoinPath(src, L"f1.txt"), "v2");
-        r = ls::DeLoreanCopy(src, dest, opt);
-        c.Check(r.ok, L"DeLorean 二轮快照");
-    }
-
-    // 9. Smart Move
-    {
-        std::wstring src = T(c, L"move_src");
-        std::wstring dest = T(c, L"move_dest");
-        ls::CreateDirectoryRecursive(src);
-        WriteTestFile(ls::JoinPath(src, L"m.txt"), "move");
-        auto r = ls::SmartMove(src, dest, {});
-        c.Check(r.ok && ls::PathExists(dest), L"Smart Move");
-    }
-
-    // 10. 内嵌 Shell 扩展资源检测（若已构建）。
+    // 8. 内嵌 Shell 扩展资源检测（若已构建）。
     {
         std::vector<uint8_t> dll;
         bool ok = LzmaResource::LoadRcData(nullptr, IDR_SHELL_EXT_DLL_LZMA, dll);
@@ -468,9 +442,8 @@ int RunCli(int argc, wchar_t** argv) {
         return 0;
     }
 
-    // 目录树操作：--clone/--copy/--mirror/--delorean/--move
-    if (cmd == L"--clone" || cmd == L"--copy" || cmd == L"--mirror" ||
-        cmd == L"--delorean" || cmd == L"--move") {
+    // 目录树操作：--clone/--copy/--mirror
+    if (cmd == L"--clone" || cmd == L"--copy" || cmd == L"--mirror") {
         if (args.empty()) {
             CliPrintLine(L"错误: 缺少参数。使用 --help 查看用法。");
             return 1;
@@ -505,12 +478,8 @@ int RunCli(int argc, wchar_t** argv) {
             r = ls::CloneTree(sources, dest, opt);
         } else if (cmd == L"--copy") {
             r = ls::SmartCopy(sources, dest, opt);
-        } else if (cmd == L"--mirror") {
-            r = ls::SmartMirror(sources, dest, opt);
-        } else if (cmd == L"--delorean") {
-            r = ls::DeLoreanCopy(sources[0], dest, opt);
         } else {
-            r = ls::SmartMove(sources[0], dest, opt);
+            r = ls::SmartMirror(sources, dest, opt);
         }
         return r.ok ? 0 : err(r);
     }

@@ -1,5 +1,5 @@
 #pragma once
-// 高级目录树引擎：Smart Copy / Clone / Smart Mirror / DeLorean Copy / Smart Move。
+// 高级目录树引擎：Smart Copy / Clone / Smart Mirror。
 #include <windows.h>
 #include <string>
 #include <vector>
@@ -48,15 +48,5 @@ OpResult CloneTree(const std::vector<std::wstring>& sources,
 OpResult SmartMirror(const std::vector<std::wstring>& sources,
                      const std::wstring& destRoot, const TreeOptions& opt,
                      ProgressFn progress = {}, CancelFn cancel = {});
-
-// DeLorean Copy：增量快照备份（三阶段）。
-OpResult DeLoreanCopy(const std::wstring& source, const std::wstring& destRoot,
-                      const TreeOptions& opt, ProgressFn progress = {},
-                      CancelFn cancel = {});
-
-// Smart Move：移动/重命名目录并修正内部链接。
-OpResult SmartMove(const std::wstring& source, const std::wstring& dest,
-                   const TreeOptions& opt, ProgressFn progress = {},
-                   CancelFn cancel = {});
 
 } // namespace ls

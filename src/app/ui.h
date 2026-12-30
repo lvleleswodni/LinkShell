@@ -47,6 +47,8 @@ std::vector<std::wstring> LvGetSelected(HWND lv);
 // —— 页面业务 ——
 // 根据已添加源与目标目录，自动显示/隐藏可创建的链接类型按钮。
 void UpdateLinkButtons(HWND hMain);
+// 根据模式、源与目标目录，启用/禁用“开始执行”并提示不可用原因。
+void UpdateCloneButtons(HWND hMain);
 // 创建链接：type 0=硬链接，1=目录联接，2=符号链接。
 void PgLinkRun(HWND hMain, int type);
 void PgCloneRun(HWND hMain);
