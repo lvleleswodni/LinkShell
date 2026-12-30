@@ -451,26 +451,24 @@ int RunCli(int argc, wchar_t** argv) {
         ls::TreeOptions opt;
         opt.outerPolicy = ls::OuterPolicy::Unroll;
         bool useSym = false;
-        for (size_t i = 0; i < args.size();) {
-            std::wstring a = args[i];
-            if (a == L"--sym") { useSym = true; ++i; }
-            else if (a == L"--crop") { opt.outerPolicy = ls::OuterPolicy::Crop; ++i; }
-            else if (a == L"--unroll") { opt.outerPolicy = ls::OuterPolicy::Unroll; ++i; }
-            else if (a == L"--splice") { opt.outerPolicy = ls::OuterPolicy::Splice; ++i; }
-            else if (a == L"--backup") { opt.backupMode = true; ++i; }
-            else if (a == L"--ads") { opt.copyAds = true; ++i; }
-            else ++i;
+        std::vector<std::wstring> positional;
+        for (size_t i = 0; i < args.size(); ++i) {
+            const std::wstring& a = args[i];
+            if (a == L"--sym") useSym = true;
+            else if (a == L"--crop") opt.outerPolicy = ls::OuterPolicy::Crop;
+            else if (a == L"--unroll") opt.outerPolicy = ls::OuterPolicy::Unroll;
+            else if (a == L"--splice") opt.outerPolicy = ls::OuterPolicy::Splice;
+            else if (a == L"--backup") opt.backupMode = true;
+            else if (a == L"--ads") opt.copyAds = true;
+            else positional.push_back(a);
         }
-        // 最后一个参数为目标目录，其余为源。
-        if (args.size() < 2) {
+        // 最后一个位置参数为目标目录，其余为源；选项可出现在任意位置。
+        if (positional.size() < 2) {
             CliPrintLine(L"错误: 需要至少一个源和一个目标目录。");
             return 1;
         }
-        std::wstring dest = args.back();
-        std::vector<std::wstring> sources;
-        for (size_t i = 0; i + 1 < args.size(); ++i) {
-            if (args[i][0] != L'-') sources.push_back(args[i]);
-        }
+        std::wstring dest = positional.back();
+        std::vector<std::wstring> sources(positional.begin(), positional.end() - 1);
 
         ls::OpResult r;
         if (cmd == L"--clone") {

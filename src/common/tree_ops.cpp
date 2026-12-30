@@ -241,6 +241,10 @@ OpResult TreeEngine::CopyEntry(const std::wstring& src, const std::wstring& dst,
             std::wstring newTarget;
             if (RelocateInner(absTarget, newTarget)) {
                 // 内部链接：重建到目标端对应位置。
+                // 目录联接要求目标目录已存在；若它尚未被遍历创建，先预建空目录，
+                // 后续复制到该目录时可直接复用。
+                if (info.type == LinkType::Junction)
+                    CreateDirectoryRecursive(newTarget);
                 return RecreateLink(src, dst, info, newTarget);
             }
             // 外部链接。
