@@ -99,9 +99,8 @@ void InitPageControls(HWND hMain) {
 
 // —— 第 1 页：创建链接 ——
 
-// 根据已添加源与目标目录，自动显示/隐藏可创建的链接类型按钮。
+// 根据已添加源与目标目录，自动启用/置灰可创建的链接类型按钮。
 void UpdateLinkButtons(HWND hMain) {
-    if (g_ui.busy) return;
     HWND p0 = g_ui.hPages[0];
     if (!p0) return;
     HWND lv = GetDlgItem(p0, IDC_LINK_LIST);
@@ -125,9 +124,10 @@ void UpdateLinkButtons(HWND hMain) {
     bool junOk = hasDir && !hasFile && hasDest;
     bool hardOk = hasFile && !hasDir && hasDest && allHardOk;
 
-    ShowWindow(GetDlgItem(p0, IDC_LINK_BTN_HARD), hardOk ? SW_SHOW : SW_HIDE);
-    ShowWindow(GetDlgItem(p0, IDC_LINK_BTN_JUNC), junOk ? SW_SHOW : SW_HIDE);
-    ShowWindow(GetDlgItem(p0, IDC_LINK_BTN_SYM), symOk ? SW_SHOW : SW_HIDE);
+    bool enabled = !g_ui.busy;
+    EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_HARD), (hardOk && enabled) ? TRUE : FALSE);
+    EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_JUNC), (junOk && enabled) ? TRUE : FALSE);
+    EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_SYM), (symOk && enabled) ? TRUE : FALSE);
 }
 
 void PgLinkRun(HWND hMain, int type) {

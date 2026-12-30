@@ -41,9 +41,7 @@ void UiSetProgress(double fraction) {
 void UiSetBusy(bool busy) {
     EnableWindow(GetDlgItem(g_ui.hMain, IDC_BTN_CANCEL), busy);
     // 禁用各页执行按钮。
-    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_BTN_HARD), !busy);
-    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_BTN_JUNC), !busy);
-    EnableWindow(GetDlgItem(g_ui.hPages[0], IDC_LINK_BTN_SYM), !busy);
+    UpdateLinkButtons(g_ui.hMain);
     EnableWindow(GetDlgItem(g_ui.hPages[1], IDC_CLONE_RUN), !busy);
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_INSTALL), !busy);
     EnableWindow(GetDlgItem(g_ui.hPages[3], IDC_SET_UNINSTALL), !busy);
@@ -100,6 +98,25 @@ std::vector<std::wstring> LvGetSelected(HWND lv) {
         out.push_back(buf);
     }
     return out;
+}
+
+// 程序以管理员身份运行，需放行低完整性进程（普通权限的资源管理器）发来的拖放消息，
+// 否则 UIPI 会拦截 WM_DROPFILES，导致拖入文件无任何反应。
+static void AllowDropMessage(HWND hwnd) {
+    if (!hwnd) return;
+    ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, 0x0049 /* WM_COPYGLOBALDATA */, MSGFLT_ALLOW, nullptr);
+}
+
+static BOOL CALLBACK AllowDropChildProc(HWND hwnd, LPARAM) {
+    AllowDropMessage(hwnd);
+    return TRUE;
+}
+
+static void AllowDropForTree(HWND root) {
+    AllowDropMessage(root);
+    EnumChildWindows(root, AllowDropChildProc, 0);
 }
 
 // —— 子页面对话框过程（转发消息给主对话框 + 白底） ——
@@ -208,8 +225,6 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         for (int i = 0; i < 4; ++i) {
             g_ui.hPages[i] = CreateDialogParamW(inst, MAKEINTRESOURCEW(pageIds[i]), hDlg,
                                                 PageDlgProc, 0);
-            // 子页面覆盖在主窗口之上，需分别注册拖放接收。
-            if (g_ui.hPages[i]) DragAcceptFiles(g_ui.hPages[i], TRUE);
         }
 
         // 定位页面到 Tab 内容区。
@@ -223,6 +238,11 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
                          SWP_HIDEWINDOW);
         }
 
+        // 放行低完整性进程的拖放消息，并允许主窗口及子页面接收拖放。
+        AllowDropForTree(hDlg);
+        DragAcceptFiles(hDlg, TRUE);
+        for (int i = 0; i < 4; ++i)
+            if (g_ui.hPages[i]) DragAcceptFiles(g_ui.hPages[i], TRUE);
         InitPageControls(hDlg);
         SwitchPage(hDlg, 0);
         UiStatus(L"就绪");
@@ -436,6 +456,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         g_ui.busy = false;
         UiSetBusy(false);
+        UpdateLinkButtons(hDlg);
         UiSetProgress(1.0);
         return TRUE;
     }
