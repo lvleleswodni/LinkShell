@@ -1,6 +1,6 @@
 # LinkShell
 
-![ico](.\src\ico.png)
+<img src="https://github.com/lvleleswodni/LinkShell/blob/main/src/ico.png?raw=true" alt="ico" style="zoom: 25%;" />
 
 LinkShell 是面向 Windows 10/11 x64 的轻量原生链接工具，用于创建和管理硬链接、目录联接、符号链接和卷挂载点，并提供目录克隆、智能复制、智能镜像以及资源管理器右键菜单集成。
 
