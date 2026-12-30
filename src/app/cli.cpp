@@ -358,9 +358,35 @@ int RunInfo(const std::wstring& path) {
     return 0;
 }
 
+// 供 Shell 扩展提权调用的静默批量创建：不创建控制台、不输出任何界面。
+int RunSilentCreate(int argc, wchar_t** argv) {
+    if (argc < 5) return 1;
+    std::wstring type = argv[2];
+    std::wstring destDir = argv[3];
+    ls::LinkOptions opt;
+    bool ok = true;
+    for (int i = 4; i < argc; ++i) {
+        std::wstring src = argv[i];
+        std::wstring dst = ls::JoinPath(destDir, ls::GetFileName(src));
+        ls::OpResult r;
+        if (type == L"hardlink")
+            r = ls::CreateHardlink(src, dst, opt);
+        else if (type == L"junction")
+            r = ls::CreateJunction(src, dst, opt);
+        else if (type == L"symlink")
+            r = ls::CreateSymlink(src, dst, true, opt);
+        else
+            return 1;
+        if (!r.ok) ok = false;
+    }
+    return ok ? 0 : 1;
+}
+
 } // namespace
 
 int RunCli(int argc, wchar_t** argv) {
+    if (argc > 1 && wcscmp(argv[1], L"--silent-create") == 0)
+        return RunSilentCreate(argc, argv);
     InitConsole();
     if (argc <= 1) {
         // 无参数：交给 GUI。

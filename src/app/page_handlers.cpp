@@ -4,6 +4,7 @@
 #include <shlobj.h>
 #include <string>
 #include <vector>
+#include <cwchar>
 #include "resource.h"
 #include "ui.h"
 #include "../common/win_path.h"
@@ -297,6 +298,17 @@ std::wstring DoShellExt(HWND hMain, bool install) {
     std::wstring dir = GetEditText(p3, IDC_SET_INSTALLDIR);
     if (dir.empty()) dir = ls::Config::GetInstallDir();
     ls::CreateDirectoryRecursive(dir);
+
+    // 安装时记录主程序路径，并复制一份到扩展目录，供右键菜单按需静默提权调用。
+    wchar_t selfPath[MAX_PATH] = {0};
+    if (GetModuleFileNameW(nullptr, selfPath, MAX_PATH)) {
+        ls::Config::SetString(L"AppPath", selfPath);
+        if (install) {
+            std::wstring dstExe = ls::JoinPath(dir, L"LinkShell.exe");
+            if (_wcsicmp(selfPath, dstExe.c_str()) != 0)
+                CopyFileW(selfPath, dstExe.c_str(), FALSE);
+        }
+    }
 
     std::wstring dll = ls::JoinPath(dir, L"LinkShellExt.dll");
     if (!LzmaResource::ExtractRcDataToFile(nullptr, IDR_SHELL_EXT_DLL_LZMA, dll)) {

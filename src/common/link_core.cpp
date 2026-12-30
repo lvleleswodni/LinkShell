@@ -54,6 +54,27 @@ std::wstring FromNtPath(const std::wstring& nt) {
     return nt;
 }
 
+// 尝试在当前进程中启用 SeCreateSymbolicLinkPrivilege（令牌具备该特权时）。
+bool EnableSymbolicLinkPrivilege() {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok))
+        return false;
+    LUID luid{};
+    bool ok = false;
+    if (LookupPrivilegeValueW(nullptr, L"SeCreateSymbolicLinkPrivilege", &luid)) {
+        TOKEN_PRIVILEGES tp{};
+        tp.PrivilegeCount = 1;
+        tp.Privileges[0].Luid = luid;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        if (AdjustTokenPrivileges(tok, FALSE, &tp, sizeof(tp), nullptr, nullptr) &&
+            GetLastError() == ERROR_SUCCESS) {
+            ok = true;
+        }
+    }
+    CloseHandle(tok);
+    return ok;
+}
+
 // 通过 FSCTL_SET_REPARSE_POINT 设置一个挂载点/联接类重解析点。
 OpResult SetMountPointReparse(const std::wstring& linkPath, const std::wstring& target,
                               bool isSymlink, bool relative) {
@@ -79,7 +100,7 @@ OpResult SetMountPointReparse(const std::wstring& linkPath, const std::wstring& 
     std::vector<BYTE> buf(bufSize, 0);
     auto* rdb = reinterpret_cast<PREPARSE_DATA_BUFFER>(buf.data());
     rdb->ReparseTag = isSymlink ? IO_REPARSE_TAG_SYMLINK : IO_REPARSE_TAG_MOUNT_POINT;
-    rdb->ReparseDataLength = (USHORT)(subBytes + printBytes + 12);
+    rdb->ReparseDataLength = (USHORT)(subBytes + printBytes + (isSymlink ? 16 : 12));
     rdb->Reserved = 0;
 
     auto& mp = rdb->MountPointReparseBuffer;
@@ -279,12 +300,19 @@ OpResult CreateSymlink(const std::wstring& src, const std::wstring& dst,
     if (srcDir) flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
     flags |= SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
 
-    if (!CreateSymbolicLinkW(ToLongPath(target).c_str(), ToLongPath(linkTarget).c_str(),
-                             flags)) {
-        DWORD err = GetLastError();
-        return OpResult::Fail(L"创建符号链接失败（可能需要以管理员身份运行）", err);
+    if (CreateSymbolicLinkW(ToLongPath(target).c_str(), ToLongPath(linkTarget).c_str(),
+                            flags)) {
+        return OpResult::Success();
     }
-    return OpResult::Success();
+    DWORD err = GetLastError();
+    if (err == ERROR_PRIVILEGE_NOT_HELD && EnableSymbolicLinkPrivilege()) {
+        if (CreateSymbolicLinkW(ToLongPath(target).c_str(), ToLongPath(linkTarget).c_str(),
+                                flags)) {
+            return OpResult::Success();
+        }
+        err = GetLastError();
+    }
+    return OpResult::Fail(L"创建符号链接失败（可能需要以管理员身份运行）", err);
 }
 
 OpResult CreateMountPoint(const std::wstring& volumeName, const std::wstring& dstDir,
