@@ -17,11 +17,7 @@
 
 // —— 公共控件 ——
 #define IDC_TAB             1001
-#define IDC_PROGRESS        1002
-#define IDC_STATUS          1003
 #define IDC_LOG             1004
-#define IDC_BTN_CANCEL      1005
-#define IDC_BTN_CLEARLOG    1006
 
 // —— 第 1 页：创建链接 ——
 #define IDC_LINK_LIST       1101

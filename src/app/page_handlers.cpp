@@ -41,11 +41,10 @@ std::wstring GetEditText(HWND page, int id) {
 
 // 后台进度回调（跨线程 SendMessage 是安全的）。
 ls::ProgressFn MakeProgress(HWND hMain) {
-    return [hMain](const std::wstring& msg, double frac) {
-        HWND bar = GetDlgItem(hMain, IDC_PROGRESS);
-        HWND st = GetDlgItem(hMain, IDC_STATUS);
-        SendMessageW(bar, PBM_SETPOS, (WPARAM)(int)(frac * 1000.0), 0);
-        SendMessageW(st, WM_SETTEXT, 0, (LPARAM)msg.c_str());
+    (void)hMain;
+    return [](const std::wstring& msg, double frac) {
+        (void)msg;
+        (void)frac;
     };
 }
 

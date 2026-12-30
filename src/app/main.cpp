@@ -27,7 +27,7 @@ void UiLog(const std::wstring& line) {
 }
 
 void UiStatus(const std::wstring& text) {
-    SetDlgItemTextW(g_ui.hMain, IDC_STATUS, text.c_str());
+    (void)text;
 }
 
 void UiSetProgress(double fraction) {
@@ -39,7 +39,6 @@ void UiSetProgress(double fraction) {
 }
 
 void UiSetBusy(bool busy) {
-    EnableWindow(GetDlgItem(g_ui.hMain, IDC_BTN_CANCEL), busy);
     // 禁用各页执行按钮。
     UpdateLinkButtons(g_ui.hMain);
     EnableWindow(GetDlgItem(g_ui.hPages[1], IDC_CLONE_RUN), !busy);
@@ -211,11 +210,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_INITDIALOG: {
         g_ui.hMain = hDlg;
         g_ui.hTab = GetDlgItem(hDlg, IDC_TAB);
-        g_ui.hProgress = GetDlgItem(hDlg, IDC_PROGRESS);
-        g_ui.hStatus = GetDlgItem(hDlg, IDC_STATUS);
         g_ui.hLog = GetDlgItem(hDlg, IDC_LOG);
-
-        SendMessageW(g_ui.hProgress, PBM_SETRANGE32, 0, 1000);
 
         // 插入标签。
         const wchar_t* titles[] = {L"创建链接", L"克隆与智能同步", L"链接检查与属性",
@@ -253,11 +248,15 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             if (g_ui.hPages[i]) DragAcceptFiles(g_ui.hPages[i], TRUE);
         InitPageControls(hDlg);
         SwitchPage(hDlg, 0);
-        UiStatus(L"就绪");
-        // 启动时不把焦点放到“退出”等按钮上。
+        // 启动时不把焦点放到任何按钮上。
         SetFocus(hDlg);
         return FALSE;
     }
+
+    case WM_CLOSE:
+        if (g_ui.busy) g_ui.cancel = true;
+        EndDialog(hDlg, 0);
+        return TRUE;
 
     case WM_NOTIFY: {
         NMHDR* nm = (NMHDR*)lp;
@@ -314,13 +313,6 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         case IDCANCEL:
             if (g_ui.busy) g_ui.cancel = true;
             EndDialog(hDlg, 0);
-            return TRUE;
-
-        case IDC_BTN_CANCEL:
-            if (g_ui.busy) {
-                g_ui.cancel = true;
-                UiStatus(L"正在取消...");
-            }
             return TRUE;
 
         // —— 第 1 页：创建链接 ——
