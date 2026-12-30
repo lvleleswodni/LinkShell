@@ -157,6 +157,8 @@ std::wstring HelpText() {
 外壳集成
   --install-menu
       使用默认配置静默添加右键菜单，不显示软件界面。
+  --uninstall-menu
+      使用默认配置静默删除右键菜单，不显示软件界面。
 
 其他
   --selftest
@@ -710,6 +712,10 @@ std::wstring DoShellExt(HWND hMain, bool install) {
 
 std::wstring InstallShellExtSilent(const std::wstring& dir) {
     return InstallShellExtCore(dir.empty() ? ls::Config::GetInstallDir() : dir);
+}
+
+std::wstring UninstallShellExtSilent(const std::wstring& dir) {
+    return UninstallShellExtCore(dir.empty() ? ls::Config::GetInstallDir() : dir);
 }
 
 void PgSettingsInstall(HWND hMain) {

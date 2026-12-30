@@ -93,6 +93,7 @@ void PrintHelp() {
     CliPrintLine(L"");
     CliPrintLine(L"外壳集成:");
     CliPrintLine(L"  --install-menu       使用默认配置静默添加右键菜单");
+    CliPrintLine(L"  --uninstall-menu     使用默认配置静默删除右键菜单");
     CliPrintLine(L"");
     CliPrintLine(L"其他:");
     CliPrintLine(L"  --selftest           运行自检");
@@ -385,17 +386,19 @@ int RunCli(int argc, wchar_t** argv) {
     if (cmd == L"--selftest") {
         return RunSelftest();
     }
-    if (cmd == L"--install-menu") {
+    if (cmd == L"--install-menu" || cmd == L"--uninstall-menu") {
         if (!args.empty()) {
-            CliPrintLine(L"错误: --install-menu 不接受参数。");
+            CliPrintLine(L"错误: " + cmd + L" 不接受参数。");
             return 1;
         }
-        std::wstring err = InstallShellExtSilent(std::wstring());
+        bool install = (cmd == L"--install-menu");
+        std::wstring err = install ? InstallShellExtSilent(std::wstring())
+                                   : UninstallShellExtSilent(std::wstring());
         if (!err.empty()) {
             CliPrintLine(L"错误: " + err);
             return 1;
         }
-        CliPrintLine(L"已添加右键菜单。");
+        CliPrintLine(install ? L"已添加右键菜单。" : L"已删除右键菜单。");
         return 0;
     }
 
