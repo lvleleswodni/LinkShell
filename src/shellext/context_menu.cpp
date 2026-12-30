@@ -137,11 +137,11 @@ ls::OpResult CreateByCmd(UINT cmd, const std::wstring& src, const std::wstring& 
 }
 
 // 以管理员身份静默执行创建（无控制台窗口），用于符号链接等需要特权的场景。
-void RunElevatedCreate(UINT cmd, const std::wstring& destDir,
+bool RunElevatedCreate(UINT cmd, const std::wstring& destDir,
                        const std::vector<std::wstring>& sources, HWND hwnd) {
-    if (sources.empty()) return;
+    if (sources.empty()) return false;
     std::wstring exe = FindMainExe();
-    if (exe.empty()) return;
+    if (exe.empty()) return false;
 
     const wchar_t* type = cmd == CMD_HARDLINK ? L"hardlink"
                           : cmd == CMD_JUNCTION ? L"junction"
@@ -163,7 +163,7 @@ void RunElevatedCreate(UINT cmd, const std::wstring& destDir,
     sei.lpFile = exe.c_str();
     sei.lpParameters = params.c_str();
     sei.nShow = SW_HIDE;
-    ShellExecuteExW(&sei);
+    return ShellExecuteExW(&sei) != FALSE;
 }
 
 } // namespace
@@ -245,14 +245,25 @@ public:
         if (uFlags & CMF_DEFAULTONLY) return MAKE_HRESULT(SEVERITY_SUCCESS, 0, 0);
 
         auto picked = GetPickedSources();
-        bool hasFile = false, hasDir = false;
+        bool targetOk = !m_targetDir.empty() && ls::IsDirectory(m_targetDir);
+        bool hasFile = false, hasDir = false, canHardlink = false, sameVolAny = false;
         for (auto& p : picked) {
-            if (ls::IsFile(p)) hasFile = true;
-            else if (ls::IsDirectory(p)) hasDir = true;
+            if (ls::IsFile(p)) {
+                hasFile = true;
+                if (targetOk && ls::IsSameVolume(p, m_targetDir)) {
+                    sameVolAny = true;
+                    if (ls::SupportsHardlink(p)) canHardlink = true;
+                }
+            } else if (ls::IsDirectory(p)) {
+                hasDir = true;
+            }
         }
+        const wchar_t* hardlinkText = L"硬链接";
+        if (hasFile && !canHardlink)
+            hardlinkText = sameVolAny ? L"硬链接（需 NTFS/ReFS 分区）" : L"硬链接（需同一分区）";
         bool hasPicked = hasFile || hasDir;
         bool canPick = IsPickable();
-        bool canCreate = hasPicked && !m_targetDir.empty() && ls::IsDirectory(m_targetDir);
+        bool canCreate = hasPicked && targetOk;
         bool canCancel = hasPicked;
 
         UINT maxCmd = 0;
@@ -263,9 +274,10 @@ public:
         }
         if (canCreate) {
             HMENU sub = CreatePopupMenu();
-            if (hasFile)
-                InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_HARDLINK,
-                            L"硬链接");
+            if (hasFile) {
+                UINT flags = MF_BYPOSITION | MF_STRING | (canHardlink ? 0 : MF_GRAYED);
+                InsertMenuW(sub, -1, flags, idCmdFirst + CMD_HARDLINK, hardlinkText);
+            }
             if (hasDir)
                 InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_JUNCTION,
                             L"目录联接");
@@ -305,11 +317,16 @@ public:
         if (m_targetDir.empty() || !ls::IsDirectory(m_targetDir)) return E_FAIL;
 
         std::wstring absTarget = ls::TrimTrailingSlash(ls::MakeAbsolute(m_targetDir));
+        bool created = false;
         std::vector<std::wstring> needElevation;
         for (auto& src : picked) {
             if (!ls::PathExists(src)) continue;
             bool srcDir = ls::IsDirectory(src);
-            if (cmd == CMD_HARDLINK && srcDir) continue;
+            if (cmd == CMD_HARDLINK) {
+                if (srcDir) continue;
+                // 硬链接只能在同一 NTFS/ReFS 分区内创建。
+                if (!ls::IsSameVolume(src, m_targetDir) || !ls::SupportsHardlink(src)) continue;
+            }
             if (cmd == CMD_JUNCTION && !srcDir) continue;
             if (srcDir) {
                 // 目录链接不能创建在源目录自身或其内部，避免形成循环链接。
@@ -322,11 +339,14 @@ public:
             }
             std::wstring dst = ls::JoinPath(m_targetDir, ls::GetFileName(src));
             ls::OpResult r = CreateByCmd(cmd, src, dst);
-            if (!r.ok && NeedsElevation(r.winCode)) needElevation.push_back(src);
+            if (r.ok) created = true;
+            else if (NeedsElevation(r.winCode)) needElevation.push_back(src);
         }
         // 静默处理：不弹出任何消息框；必要时仅通过系统提权完成需要特权的操作。
-        RunElevatedCreate(cmd, m_targetDir, needElevation, pici->hwnd);
-        return S_OK;
+        if (RunElevatedCreate(cmd, m_targetDir, needElevation, pici->hwnd)) created = true;
+        // 创建完成后自动释放拾取状态。
+        if (created) SetPickedSources({});
+        return created ? S_OK : S_FALSE;
     }
 
     STDMETHODIMP GetCommandString(UINT_PTR idCmd, UINT uType, UINT* pReserved,
