@@ -264,7 +264,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
 
         // 插入标签。
         const wchar_t* titles[] = {L"创建链接", L"克隆与智能同步", L"链接检查与属性",
-                                   L"设置与集成"};
+                                   L"外壳集成"};
         for (int i = 0; i < 4; ++i) {
             TCITEMW ti;
             ti.mask = TCIF_TEXT;
@@ -511,7 +511,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
             PgInspectOpen(hDlg);
             return TRUE;
 
-        // —— 第 4 页：设置与集成 ——
+        // —— 第 4 页：外壳集成 ——
         case IDC_SET_BROWSE: {
             std::wstring d = PickFolder(hDlg, L"选择安装目录");
             if (!d.empty()) SetDlgItemTextW(g_ui.hPages[3], IDC_SET_INSTALLDIR, d.c_str());

@@ -61,7 +61,7 @@
 #define IDC_INSPECT_LIST       1312
 #define IDC_INSPECT_HINT       1313
 
-// —— 第 4 页：设置与集成 ——
+// —— 第 4 页：外壳集成 ——
 #define IDC_SET_INSTALLDIR  1410
 #define IDC_SET_BROWSE      1411
 #define IDC_SET_INSTALL     1416

@@ -484,7 +484,7 @@ void PgInspectOpen(HWND hMain) {
     ShellExecuteW(hMain, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-// —— 第 4 页：设置与集成 ——
+// —— 第 4 页：外壳集成 ——
 
 namespace {
 

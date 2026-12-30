@@ -93,10 +93,15 @@ BEGIN
     LTEXT           "安装目录", IDC_STATIC, 10, 25, 44, 10
     EDITTEXT        IDC_SET_INSTALLDIR, 58, 22, 196, 14, ES_AUTOHSCROLL
     PUSHBUTTON      "浏览...", IDC_SET_BROWSE, 260, 22, 52, 14
-    PUSHBUTTON      "安装 / 更新", IDC_SET_INSTALL, 10, 48, 62, 14
-    PUSHBUTTON      "卸载", IDC_SET_UNINSTALL, 78, 48, 46, 14
-    PUSHBUTTON      "重启资源管理器", IDC_SET_RESTART, 130, 48, 84, 14
-    LTEXT           "安装后可在右键菜单中拾取和创建链接。", IDC_STATIC, 10, 66, 300, 10, SS_LEFT
+    PUSHBUTTON      "添加右键菜单", IDC_SET_INSTALL, 10, 48, 96, 14
+    PUSHBUTTON      "删除右键菜单", IDC_SET_UNINSTALL, 112, 48, 96, 14
+    PUSHBUTTON      "重启资源管理器", IDC_SET_RESTART, 214, 48, 96, 14
+    LTEXT           "添加右键菜单后，可在资源管理器中拾取和创建链接。", IDC_STATIC, 10, 66, 300, 10, SS_LEFT
+    GROUPBOX        "关于", IDC_STATIC, 4, 90, 312, 78
+    LTEXT           "LinkShell 由吕了了制作，是开源软件，基于 MIT 许可证发布。", IDC_STATIC, 10, 106, 304, 10, SS_LEFT
+    LTEXT           "版权所有 © 2026 吕了了", IDC_STATIC, 10, 122, 304, 10, SS_LEFT
+    LTEXT           "项目地址：https://github.com/lvleleswodni/LinkShell", IDC_STATIC, 10, 138, 304, 10, SS_LEFT
+    LTEXT           "个人网站：https://lvlele.top", IDC_STATIC, 10, 154, 304, 10, SS_LEFT
 END
 
 1 VERSIONINFO
