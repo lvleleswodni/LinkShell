@@ -246,21 +246,16 @@ public:
 
         auto picked = GetPickedSources();
         bool targetOk = !m_targetDir.empty() && ls::IsDirectory(m_targetDir);
-        bool hasFile = false, hasDir = false, canHardlink = false, sameVolAny = false;
+        bool hasFile = false, hasDir = false, canHardlink = false;
         for (auto& p : picked) {
             if (ls::IsFile(p)) {
                 hasFile = true;
-                if (targetOk && ls::IsSameVolume(p, m_targetDir)) {
-                    sameVolAny = true;
-                    if (ls::SupportsHardlink(p)) canHardlink = true;
-                }
+                if (targetOk && ls::IsSameVolume(p, m_targetDir) && ls::SupportsHardlink(p))
+                    canHardlink = true;
             } else if (ls::IsDirectory(p)) {
                 hasDir = true;
             }
         }
-        const wchar_t* hardlinkText = L"硬链接";
-        if (hasFile && !canHardlink)
-            hardlinkText = sameVolAny ? L"硬链接（需 NTFS/ReFS 分区）" : L"硬链接（需同一分区）";
         bool hasPicked = hasFile || hasDir;
         bool canPick = IsPickable();
         bool canCreate = hasPicked && targetOk;
@@ -274,10 +269,9 @@ public:
         }
         if (canCreate) {
             HMENU sub = CreatePopupMenu();
-            if (hasFile) {
-                UINT flags = MF_BYPOSITION | MF_STRING | (canHardlink ? 0 : MF_GRAYED);
-                InsertMenuW(sub, -1, flags, idCmdFirst + CMD_HARDLINK, hardlinkText);
-            }
+            if (canHardlink)
+                InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_HARDLINK,
+                            L"硬链接");
             if (hasDir)
                 InsertMenuW(sub, -1, MF_BYPOSITION | MF_STRING, idCmdFirst + CMD_JUNCTION,
                             L"目录联接");
