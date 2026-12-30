@@ -77,6 +77,70 @@ void CopySecurity(const std::wstring& src, const std::wstring& dst) {
                      sd.data());
 }
 
+// 替换已有文件/链接前先移除旧目标；真实目录不在此处处理，视为冲突。
+// 返回空串表示可以继续写入，否则返回错误说明。
+std::wstring RemoveTargetForReplace(const std::wstring& dst) {
+    DWORD a = GetFileAttributesW(ToLongPath(dst).c_str());
+    if (a == INVALID_FILE_ATTRIBUTES) return std::wstring();
+    if (a & FILE_ATTRIBUTE_DIRECTORY) {
+        if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+            if (!RemoveDirectoryW(ToLongPath(dst).c_str()))
+                return L"无法替换目标链接: " + GetFileName(dst);
+            return std::wstring();
+        }
+        return L"目标位置存在同名目录: " + GetFileName(dst);
+    }
+    if (a & FILE_ATTRIBUTE_READONLY)
+        SetFileAttributesW(ToLongPath(dst).c_str(), a & ~FILE_ATTRIBUTE_READONLY);
+    if (!DeleteFileW(ToLongPath(dst).c_str()))
+        return L"无法替换目标文件: " + GetFileName(dst);
+    return std::wstring();
+}
+
+// 递归删除目标端任意项（Smart Mirror 清理多余项或解决类型冲突用）。
+// 删除目录联接/符号链接时只移除链接本身，不进入其指向的位置。
+std::wstring DeleteTargetTree(const std::wstring& path, ls::CancelFn cancel, bool& cancelled) {
+    if (cancel && cancel()) {
+        cancelled = true;
+        return std::wstring();
+    }
+    DWORD a = GetFileAttributesW(ToLongPath(path).c_str());
+    if (a == INVALID_FILE_ATTRIBUTES) return std::wstring();
+    if (a & FILE_ATTRIBUTE_DIRECTORY) {
+        if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+            if (!RemoveDirectoryW(ToLongPath(path).c_str()))
+                return L"删除链接失败: " + path;
+            return std::wstring();
+        }
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(ToLongPath(JoinPath(path, L"*")).c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
+                    continue;
+                std::wstring e = DeleteTargetTree(JoinPath(path, fd.cFileName), cancel, cancelled);
+                if (!e.empty() || cancelled) {
+                    FindClose(h);
+                    return e;
+                }
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        if (cancelled) return std::wstring();
+        if (!RemoveDirectoryW(ToLongPath(path).c_str())) {
+            SetFileAttributesW(ToLongPath(path).c_str(), FILE_ATTRIBUTE_DIRECTORY);
+            if (!RemoveDirectoryW(ToLongPath(path).c_str()))
+                return L"删除目录失败: " + path;
+        }
+        return std::wstring();
+    }
+    if (a & FILE_ATTRIBUTE_READONLY)
+        SetFileAttributesW(ToLongPath(path).c_str(), a & ~FILE_ATTRIBUTE_READONLY);
+    if (!DeleteFileW(ToLongPath(path).c_str()))
+        return L"删除文件失败: " + path;
+    return std::wstring();
+}
+
 // 复制备用数据流（ADS）。
 void CopyAds(const std::wstring& src, const std::wstring& dst) {
     WIN32_FIND_STREAM_DATA fsd;
@@ -113,8 +177,9 @@ void CopyAds(const std::wstring& src, const std::wstring& dst) {
 
 // 树引擎实现。
 struct TreeEngine {
-    std::vector<std::wstring> anchors;          // 规范化源锚点
+    std::vector<std::wstring> anchors;          // 规范化源锚点（前 primaryCount 个为真实源）
     std::vector<std::wstring> destForAnchor;    // 每个锚点对应的目标根
+    size_t primaryCount = 0;                    // 顶层源数量；其后为顶层链接解析目标别名
     std::map<FileKey, std::wstring> hardlinkMap; // 已复制文件 -> 目标路径
     TreeOptions opt;
     ProgressFn progress;
@@ -139,9 +204,11 @@ struct TreeEngine {
     }
 
     // 判断 target 是否为内部链接并重定位。
-    bool RelocateInner(const std::wstring& target, std::wstring& newTarget) {
-        std::wstring t = MakeAbsolute(target);
+    // depth==0 为顶层源本身，不应用顶层链接别名，避免把源链接自身误判为内部链接。
+    bool RelocateInner(const std::wstring& target, int depth, std::wstring& newTarget) {
+        std::wstring t = TrimTrailingSlash(MakeAbsolute(target));
         for (size_t i = 0; i < anchors.size(); ++i) {
+            if (i >= primaryCount && depth == 0) continue;
             if (IsUnderDir(t, anchors[i])) {
                 std::wstring rel;
                 if (t.size() > anchors[i].size())
@@ -155,14 +222,17 @@ struct TreeEngine {
 
     OpResult CopyFile(const std::wstring& src, const std::wstring& dst) {
         if (Canceled()) return OpResult::Fail(L"已取消", ERROR_CANCELLED);
+        std::wstring rm = RemoveTargetForReplace(dst);
+        if (!rm.empty()) return OpResult::Fail(rm);
         if (!CopyFileExW(ToLongPath(src).c_str(), ToLongPath(dst).c_str(), nullptr, nullptr,
                          nullptr, 0)) {
             DWORD err = GetLastError();
             return OpResult::Fail(L"复制文件失败: " + GetFileName(src), err);
         }
-        CopyTimes(src, dst);
         if (opt.backupMode) CopySecurity(src, dst);
         if (opt.copyAds) CopyAds(src, dst);
+        // 放在最后：设置只读属性后不能再写入备用流或覆盖目标。
+        CopyTimes(src, dst);
         ++done;
         Report(L"复制 " + GetFileName(src));
         return OpResult::Success();
@@ -172,14 +242,21 @@ struct TreeEngine {
 
     OpResult CopyDir(const std::wstring& src, const std::wstring& dst, int depth) {
         if (Canceled()) return OpResult::Fail(L"已取消", ERROR_CANCELLED);
+        // 目标位置若是同名文件或链接，先移除，避免写入目录联接指向的外部位置。
+        DWORD da = GetFileAttributesW(ToLongPath(dst).c_str());
+        if (da != INVALID_FILE_ATTRIBUTES &&
+            (!(da & FILE_ATTRIBUTE_DIRECTORY) || (da & FILE_ATTRIBUTE_REPARSE_POINT))) {
+            std::wstring rm = RemoveTargetForReplace(dst);
+            if (!rm.empty()) return OpResult::Fail(rm);
+        }
         if (!CreateDirectoryRecursive(dst))
             return OpResult::Fail(L"创建目录失败: " + GetFileName(dst));
 
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW(ToLongPath(JoinPath(src, L"*")).c_str(), &fd);
         if (h == INVALID_HANDLE_VALUE) {
-            CopyTimes(src, dst);
-            return OpResult::Success();
+            DWORD err = GetLastError();
+            return OpResult::Fail(L"无法读取源目录: " + GetFileName(src), err);
         }
         do {
             if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0)
@@ -200,19 +277,36 @@ struct TreeEngine {
     // 重建重解析点（内链或外链拼接）。
     OpResult RecreateLink(const std::wstring& src, const std::wstring& dst,
                           const ReparseInfo& info, const std::wstring& newTarget) {
-        if (info.type == LinkType::Junction) {
+        (void)src;
+        if (info.type == LinkType::Junction || info.type == LinkType::MountPoint) {
+            DWORD da = GetFileAttributesW(ToLongPath(dst).c_str());
+            if (da != INVALID_FILE_ATTRIBUTES) {
+                if (!(da & FILE_ATTRIBUTE_DIRECTORY) || (da & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                    std::wstring rm = RemoveTargetForReplace(dst);
+                    if (!rm.empty()) return OpResult::Fail(rm);
+                } else {
+                    return OpResult::Fail(L"目标位置存在同名目录: " + GetFileName(dst));
+                }
+            }
             if (!CreateDirectoryRecursive(dst))
-                return OpResult::Fail(L"创建联接目录失败");
-            return CreateJunction(newTarget, dst, LinkOptions{false, opt.relativeSymlink});
+                return OpResult::Fail(info.type == LinkType::Junction
+                                          ? L"创建联接目录失败: " + GetFileName(dst)
+                                          : L"创建挂载点目录失败: " + GetFileName(dst));
+            if (info.type == LinkType::Junction)
+                return CreateJunction(newTarget, dst, LinkOptions{false, opt.relativeSymlink});
+            return CreateMountPoint(newTarget, dst, LinkOptions{false, opt.relativeSymlink});
         }
         if (info.type == LinkType::SymlinkFile || info.type == LinkType::SymlinkDir) {
-            return CreateSymlink(newTarget, dst, opt.relativeSymlink,
-                                 LinkOptions{false, opt.relativeSymlink});
-        }
-        if (info.type == LinkType::MountPoint) {
-            if (!CreateDirectoryRecursive(dst))
-                return OpResult::Fail(L"创建挂载点目录失败");
-            return CreateMountPoint(newTarget, dst, LinkOptions{false, opt.relativeSymlink});
+            OpResult r = CreateSymlink(newTarget, dst, opt.relativeSymlink,
+                                       LinkOptions{false, opt.relativeSymlink});
+            if (!r.ok &&
+                GetFileAttributesW(ToLongPath(dst).c_str()) != INVALID_FILE_ATTRIBUTES) {
+                std::wstring rm = RemoveTargetForReplace(dst);
+                if (!rm.empty()) return OpResult::Fail(rm);
+                r = CreateSymlink(newTarget, dst, opt.relativeSymlink,
+                                  LinkOptions{false, opt.relativeSymlink});
+            }
+            return r;
         }
         return OpResult::Fail(L"未知链接类型");
     }
@@ -239,7 +333,7 @@ OpResult TreeEngine::CopyEntry(const std::wstring& src, const std::wstring& dst,
                 absTarget = MakeAbsolute(JoinPath(GetParentDir(src), info.target));
 
             std::wstring newTarget;
-            if (RelocateInner(absTarget, newTarget)) {
+            if (RelocateInner(absTarget, depth, newTarget)) {
                 // 内部链接：重建到目标端对应位置。
                 // 目录联接要求目标目录已存在；若它尚未被遍历创建，先预建空目录，
                 // 后续复制到该目录时可直接复用。
@@ -278,10 +372,47 @@ OpResult TreeEngine::CopyEntry(const std::wstring& src, const std::wstring& dst,
                 Report(L"硬链接 " + GetFileName(src));
                 return OpResult::Success();
             }
+            FileKey sk, dk;
+            if (GetFileKey(src, sk) && GetFileKey(dst, dk) &&
+                sk.serial == dk.serial && sk.index == dk.index) {
+                // 目标已经是同一文件的硬链接（重复执行），视为成功。
+                ++done;
+                Report(L"硬链接 " + GetFileName(src));
+                return OpResult::Success();
+            }
+            if (GetFileAttributesW(ToLongPath(dst).c_str()) != INVALID_FILE_ATTRIBUTES) {
+                std::wstring rm = RemoveTargetForReplace(dst);
+                if (!rm.empty()) return OpResult::Fail(rm);
+                if (CreateHardLinkW(ToLongPath(dst).c_str(), ToLongPath(src).c_str(), nullptr)) {
+                    ++done;
+                    Report(L"硬链接 " + GetFileName(src));
+                    return OpResult::Success();
+                }
+            }
             // 跨卷等无法创建硬链接时回退为复制。
         } else {
             OpResult sr = CreateSymlink(src, dst, opt.relativeSymlink,
                                         LinkOptions{false, opt.relativeSymlink});
+            if (!sr.ok && GetFileAttributesW(ToLongPath(dst).c_str()) != INVALID_FILE_ATTRIBUTES) {
+                ReparseInfo di;
+                bool same = false;
+                if (GetReparseInfo(dst, di).ok &&
+                    (di.type == LinkType::SymlinkFile || di.type == LinkType::SymlinkDir)) {
+                    std::wstring cur = di.target;
+                    if (di.relative)
+                        cur = MakeAbsolute(JoinPath(GetParentDir(dst), di.target));
+                    same = _wcsicmp(cur.c_str(), MakeAbsolute(src).c_str()) == 0;
+                }
+                if (same) {
+                    ++done;
+                    Report(L"符号链接 " + GetFileName(src));
+                    return OpResult::Success();
+                }
+                std::wstring rm = RemoveTargetForReplace(dst);
+                if (!rm.empty()) return OpResult::Fail(rm);
+                sr = CreateSymlink(src, dst, opt.relativeSymlink,
+                                   LinkOptions{false, opt.relativeSymlink});
+            }
             if (sr.ok) {
                 ++done;
                 Report(L"符号链接 " + GetFileName(src));
@@ -296,6 +427,8 @@ OpResult TreeEngine::CopyEntry(const std::wstring& src, const std::wstring& dst,
         auto it = hardlinkMap.find(key);
         if (it != hardlinkMap.end()) {
             // 已有副本：创建硬链接共享。
+            std::wstring rm = RemoveTargetForReplace(dst);
+            if (!rm.empty()) return OpResult::Fail(rm);
             if (CreateHardLinkW(ToLongPath(dst).c_str(), ToLongPath(it->second).c_str(),
                                 nullptr))
                 return OpResult::Success();
@@ -312,12 +445,50 @@ OpResult TreeEngine::CopyEntry(const std::wstring& src, const std::wstring& dst,
 
 namespace {
 
-OpResult RunTree(const std::vector<std::wstring>& sources, const std::wstring& destRoot,
-                 const TreeOptions& opt, ProgressFn progress, CancelFn cancel,
-                 bool cloneMode) {
+bool IsRealDirectoryAttr(DWORD a) {
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) &&
+           !(a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+bool IsRealDirectory(const std::wstring& path) {
+    return IsRealDirectoryAttr(GetFileAttributesW(ToLongPath(path).c_str()));
+}
+
+struct TreeJob {
+    std::wstring destAbs;
+    std::vector<std::wstring> anchors;
+    std::vector<std::wstring> dests;
+};
+
+// 在任何写操作之前完成参数校验与路径规范化，避免无效请求产生副作用。
+OpResult PrepareTreeJob(const std::vector<std::wstring>& sources,
+                        const std::wstring& destRoot, TreeJob& job) {
     if (sources.empty()) return OpResult::Fail(L"未指定源");
-    if (!CreateDirectoryRecursive(destRoot))
-        return OpResult::Fail(L"无法创建目标目录");
+    if (destRoot.empty()) return OpResult::Fail(L"未指定目标目录");
+    job.destAbs = TrimTrailingSlash(MakeAbsolute(destRoot));
+    for (const auto& s : sources) {
+        if (s.empty()) return OpResult::Fail(L"源路径为空");
+        if (!PathExists(s)) return OpResult::Fail(L"源不存在: " + s);
+        std::wstring anchor = TrimTrailingSlash(MakeAbsolute(s));
+        std::wstring name = GetFileName(anchor);
+        if (name.empty()) return OpResult::Fail(L"不能将分区根目录作为源: " + s);
+        for (const auto& a : job.anchors) {
+            if (_wcsicmp(GetFileName(a).c_str(), name.c_str()) == 0)
+                return OpResult::Fail(L"源名称重复，无法同时复制到同一目标目录: " + name);
+        }
+        std::wstring dst = JoinPath(job.destAbs, name);
+        if (IsUnderDir(dst, anchor) || IsUnderDir(anchor, dst))
+            return OpResult::Fail(L"目标目录不能与源目录重叠: " + anchor);
+        job.anchors.push_back(anchor);
+        job.dests.push_back(dst);
+    }
+    return OpResult::Success();
+}
+
+OpResult RunTreeJob(const TreeJob& job, const TreeOptions& opt, ProgressFn progress,
+                    CancelFn cancel, bool cloneMode) {
+    if (!CreateDirectoryRecursive(job.destAbs))
+        return OpResult::Fail(L"无法创建目标目录: " + job.destAbs);
 
     TreeEngine engine;
     engine.opt = opt;
@@ -326,71 +497,105 @@ OpResult RunTree(const std::vector<std::wstring>& sources, const std::wstring& d
     engine.total = 1;
     engine.doClone = cloneMode;
     engine.cloneMode = opt.cloneMode;
-
-    for (auto& s : sources) {
-        if (!PathExists(s)) return OpResult::Fail(L"源不存在: " + s);
-        std::wstring anchor = MakeAbsolute(s);
-        engine.anchors.push_back(anchor);
-        engine.destForAnchor.push_back(JoinPath(destRoot, GetFileName(anchor)));
+    engine.anchors = job.anchors;
+    engine.destForAnchor = job.dests;
+    engine.primaryCount = job.anchors.size();
+    // 顶层源若为目录链接，展开其内容时内部链接应相对该源的解析目标重定位。
+    for (size_t i = 0; i < job.anchors.size(); ++i) {
+        DWORD a = GetFileAttributesW(ToLongPath(job.anchors[i]).c_str());
+        if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        ReparseInfo info;
+        if (!GetReparseInfo(job.anchors[i], info).ok) continue;
+        if (info.type != LinkType::SymlinkDir && info.type != LinkType::Junction &&
+            info.type != LinkType::MountPoint)
+            continue;
+        std::wstring t = info.target;
+        if (info.relative)
+            t = MakeAbsolute(JoinPath(GetParentDir(job.anchors[i]), info.target));
+        t = TrimTrailingSlash(MakeAbsolute(t));
+        if (t.empty() || !IsDirectory(t)) continue;
+        bool exists = false;
+        for (auto& an : engine.anchors) {
+            if (_wcsicmp(an.c_str(), t.c_str()) == 0) { exists = true; break; }
+        }
+        if (!exists) {
+            engine.anchors.push_back(t);
+            engine.destForAnchor.push_back(job.dests[i]);
+        }
     }
 
-    for (size_t i = 0; i < sources.size(); ++i) {
-        std::wstring src = sources[i];
-        std::wstring dst = engine.destForAnchor[i];
-
-        if (IsDirectory(src)) {
-            OpResult r;
-            if (cloneMode && opt.cloneMode == CloneMode::Symlink) {
-                // 符号链接克隆：顶层目录直接创建为符号链接。
-                if (!CreateDirectoryRecursive(dst))
-                    return OpResult::Fail(L"创建目录失败");
-                r = engine.CopyDir(src, dst, 0);
-            } else {
-                r = engine.CopyDir(src, dst, 0);
-            }
-            if (!r.ok) return r;
-        } else if (IsFile(src)) {
-            OpResult r;
-            if (cloneMode && opt.cloneMode == CloneMode::Symlink) {
-                r = CreateSymlink(src, dst, opt.relativeSymlink, LinkOptions{false, opt.relativeSymlink});
-            } else if (cloneMode && opt.cloneMode == CloneMode::Hardlink) {
-                r = CreateHardlink(src, dst, LinkOptions{false, opt.relativeSymlink});
-            } else {
-                r = engine.CopyEntry(src, dst, 0);
-            }
-            if (!r.ok) return r;
-        }
+    for (size_t i = 0; i < job.anchors.size(); ++i) {
+        OpResult r = engine.CopyEntry(job.anchors[i], job.dests[i], 0);
+        if (!r.ok) return r;
     }
     return OpResult::Success();
 }
 
-// 递归删除多余项（Smart Mirror 用）。
-void PruneExtras(const std::wstring& srcRoot, const std::wstring& dstRoot,
-                 CancelFn cancel, bool& cancelled) {
-    if (cancel && cancel()) { cancelled = true; return; }
+// 递归删除目标端多余项（Smart Mirror 用）。返回空串表示成功，否则返回错误说明。
+std::wstring PruneExtras(const std::wstring& srcRoot, const std::wstring& dstRoot,
+                         CancelFn cancel, bool& cancelled) {
+    if (cancel && cancel()) { cancelled = true; return std::wstring(); }
+    if (!IsRealDirectory(dstRoot)) return std::wstring();
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(ToLongPath(JoinPath(dstRoot, L"*")).c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
+    if (h == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) return std::wstring();
+        return L"无法枚举目录: " + dstRoot;
+    }
     do {
         if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
         std::wstring d = JoinPath(dstRoot, fd.cFileName);
         std::wstring s = JoinPath(srcRoot, fd.cFileName);
         if (!PathExists(s)) {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-                RemoveDirectoryW(ToLongPath(d).c_str());
-                DeleteFileW(ToLongPath(d).c_str());
-            } else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                PruneExtras(s, d, cancel, cancelled);
-                RemoveDirectoryW(ToLongPath(d).c_str());
-            } else {
-                DeleteFileW(ToLongPath(d).c_str());
-            }
+            std::wstring e = DeleteTargetTree(d, cancel, cancelled);
+            if (cancelled) { FindClose(h); return std::wstring(); }
+            if (!e.empty()) { FindClose(h); return e; }
         } else if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
                    !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsDirectory(s)) {
-            PruneExtras(s, d, cancel, cancelled);
+            std::wstring e = PruneExtras(s, d, cancel, cancelled);
+            if (cancelled) { FindClose(h); return std::wstring(); }
+            if (!e.empty()) { FindClose(h); return e; }
         }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+    return std::wstring();
+}
+
+// 镜像前解决源与目标的类型冲突：源为真实目录而目标不是、或源为非真实目录而目标是真实目录时，
+// 先移除目标项的旧内容，避免复制阶段遇到同名目录冲突或写入目录联接指向的外部位置。
+std::wstring ResolveMirrorConflicts(const std::wstring& srcRoot, const std::wstring& dstRoot,
+                                    CancelFn cancel, bool& cancelled) {
+    if (cancel && cancel()) { cancelled = true; return std::wstring(); }
+    DWORD sa = GetFileAttributesW(ToLongPath(srcRoot).c_str());
+    if (sa == INVALID_FILE_ATTRIBUTES) return std::wstring();
+    DWORD da = GetFileAttributesW(ToLongPath(dstRoot).c_str());
+    if (!IsRealDirectoryAttr(sa)) {
+        if (IsRealDirectoryAttr(da))
+            return DeleteTargetTree(dstRoot, cancel, cancelled);
+        return std::wstring();
+    }
+    if (da != INVALID_FILE_ATTRIBUTES && !IsRealDirectoryAttr(da)) {
+        std::wstring e = DeleteTargetTree(dstRoot, cancel, cancelled);
+        if (!e.empty() || cancelled) return e;
+        return std::wstring();
+    }
+    if (da == INVALID_FILE_ATTRIBUTES) return std::wstring();
+
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(ToLongPath(JoinPath(srcRoot, L"*")).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        if (GetLastError() == ERROR_FILE_NOT_FOUND) return std::wstring();
+        return L"无法读取源目录: " + srcRoot;
+    }
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        std::wstring e = ResolveMirrorConflicts(JoinPath(srcRoot, fd.cFileName),
+                                                JoinPath(dstRoot, fd.cFileName), cancel,
+                                                cancelled);
+        if (!e.empty() || cancelled) { FindClose(h); return e; }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return std::wstring();
 }
 
 } // namespace
@@ -398,24 +603,43 @@ void PruneExtras(const std::wstring& srcRoot, const std::wstring& dstRoot,
 OpResult SmartCopy(const std::vector<std::wstring>& sources, const std::wstring& destRoot,
                    const TreeOptions& opt, ProgressFn progress, CancelFn cancel) {
     if (opt.backupMode) EnableBackupPrivileges();
-    return RunTree(sources, destRoot, opt, progress, cancel, false);
+    TreeJob job;
+    OpResult pr = PrepareTreeJob(sources, destRoot, job);
+    if (!pr.ok) return pr;
+    return RunTreeJob(job, opt, progress, cancel, false);
 }
 
 OpResult CloneTree(const std::vector<std::wstring>& sources, const std::wstring& destRoot,
                    const TreeOptions& opt, ProgressFn progress, CancelFn cancel) {
-    return RunTree(sources, destRoot, opt, progress, cancel, true);
+    TreeJob job;
+    OpResult pr = PrepareTreeJob(sources, destRoot, job);
+    if (!pr.ok) return pr;
+    return RunTreeJob(job, opt, progress, cancel, true);
 }
 
 OpResult SmartMirror(const std::vector<std::wstring>& sources, const std::wstring& destRoot,
                      const TreeOptions& opt, ProgressFn progress, CancelFn cancel) {
-    OpResult r = SmartCopy(sources, destRoot, opt, progress, cancel);
-    if (!r.ok) return r;
+    if (opt.backupMode) EnableBackupPrivileges();
+    TreeJob job;
+    OpResult pr = PrepareTreeJob(sources, destRoot, job);
+    if (!pr.ok) return pr;
+
     bool cancelled = false;
-    for (auto& s : sources) {
-        if (IsDirectory(s)) {
-            PruneExtras(s, JoinPath(destRoot, GetFileName(s)), cancel, cancelled);
-            if (cancelled) return OpResult::Fail(L"已取消", ERROR_CANCELLED);
-        }
+    for (size_t i = 0; i < job.anchors.size(); ++i) {
+        if (!IsRealDirectory(job.anchors[i])) continue;
+        std::wstring e = ResolveMirrorConflicts(job.anchors[i], job.dests[i], cancel, cancelled);
+        if (cancelled) return OpResult::Fail(L"已取消", ERROR_CANCELLED);
+        if (!e.empty()) return OpResult::Fail(e);
+    }
+
+    OpResult r = RunTreeJob(job, opt, progress, cancel, false);
+    if (!r.ok) return r;
+
+    for (size_t i = 0; i < job.anchors.size(); ++i) {
+        if (!IsRealDirectory(job.anchors[i])) continue;
+        std::wstring e = PruneExtras(job.anchors[i], job.dests[i], cancel, cancelled);
+        if (cancelled) return OpResult::Fail(L"已取消", ERROR_CANCELLED);
+        if (!e.empty()) return OpResult::Fail(e);
     }
     return OpResult::Success();
 }

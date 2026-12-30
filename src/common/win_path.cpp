@@ -121,11 +121,19 @@ bool IsFile(const std::wstring& path) {
 
 bool GetVolumeSerial(const std::wstring& path, DWORD* serial) {
     if (!serial) return false;
+    if (path.empty()) return false;
     std::wstring root;
     std::wstring disp = ToDisplayPath(path);
-    if (disp.size() >= 2 && IsDriveLetter(disp[0]) && disp[1] == L':') {
+    bool hasRoot = disp.size() >= 2 && IsDriveLetter(disp[0]) && disp[1] == L':';
+    bool isUnc = disp.compare(0, 2, L"\\\\") == 0;
+    if (!hasRoot && !isUnc) {
+        disp = ToDisplayPath(MakeAbsolute(path));
+        hasRoot = disp.size() >= 2 && IsDriveLetter(disp[0]) && disp[1] == L':';
+        isUnc = disp.compare(0, 2, L"\\\\") == 0;
+    }
+    if (hasRoot) {
         root = disp.substr(0, 3);
-    } else if (disp.compare(0, 2, L"\\\\") == 0) {
+    } else if (isUnc) {
         root = disp + L"\\";
     } else {
         return false;
@@ -137,11 +145,19 @@ bool GetVolumeSerial(const std::wstring& path, DWORD* serial) {
 }
 
 std::wstring GetFileSystemName(const std::wstring& path) {
+    if (path.empty()) return L"";
     std::wstring disp = ToDisplayPath(path);
     std::wstring root;
-    if (disp.size() >= 2 && IsDriveLetter(disp[0]) && disp[1] == L':') {
+    bool hasRoot = disp.size() >= 2 && IsDriveLetter(disp[0]) && disp[1] == L':';
+    bool isUnc = disp.compare(0, 2, L"\\\\") == 0;
+    if (!hasRoot && !isUnc) {
+        disp = ToDisplayPath(MakeAbsolute(path));
+        hasRoot = disp.size() >= 2 && IsDriveLetter(disp[0]) && disp[1] == L':';
+        isUnc = disp.compare(0, 2, L"\\\\") == 0;
+    }
+    if (hasRoot) {
         root = disp.substr(0, 3);
-    } else if (disp.compare(0, 2, L"\\\\") == 0) {
+    } else if (isUnc) {
         root = disp + L"\\";
     } else {
         return L"";

@@ -33,7 +33,7 @@ BEGIN
     PUSHBUTTON      "创建硬链接", IDC_LINK_BTN_HARD, 4, 137, 100, 14
     PUSHBUTTON      "创建目录联接", IDC_LINK_BTN_JUNC, 110, 137, 100, 14
     PUSHBUTTON      "创建符号链接", IDC_LINK_BTN_SYM, 216, 137, 100, 14
-    LTEXT           "添加源并选择目标目录后，对应按钮将自动启用。", IDC_STATIC, 4, 155, 312, 10, SS_LEFT
+    LTEXT           "添加源并选择目标目录后，对应按钮将自动启用。", IDC_LINK_HINT, 4, 155, 312, 10, SS_LEFT
 END
 
 IDD_PAGE_CLONE DIALOGEX 0, 0, 320, 176

@@ -176,27 +176,38 @@ static std::vector<std::wstring> PickFiles(HWND owner) {
     ofn.nMaxFile = (DWORD)buf.size();
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
     if (GetOpenFileNameW(&ofn)) {
-        LPWSTR p = buf.data() + ofn.nFileOffset;
-        if (p[0] == L'\0') {
-            std::wstring dir = buf.data();
-            p++;
+        // 多选时缓冲区格式为“目录\0文件名1\0文件名2\0\0”，单选时为完整路径。
+        std::wstring first = buf.data();
+        const wchar_t* p = buf.data() + first.size() + 1;
+        if (first.size() + 1 < buf.size() && *p != L'\0') {
             while (*p) {
-                out.push_back(ls::JoinPath(dir, p));
+                out.push_back(ls::JoinPath(first, p));
                 p += wcslen(p) + 1;
             }
         } else {
-            out.push_back(buf.data());
+            out.push_back(first);
         }
     }
     return out;
 }
 
+static bool g_dropFromPage = false;
+static POINT g_dropScreenPt = {0, 0};
+
 static INT_PTR CALLBACK PageDlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_COMMAND:
     case WM_NOTIFY:
-    case WM_DROPFILES:
         return SendMessageW(GetParent(hDlg), msg, wp, lp);
+    case WM_DROPFILES: {
+        // 拖放点是相对接收窗口的坐标，先在子页面内换算为屏幕坐标再转发。
+        POINT pt;
+        DragQueryPoint((HDROP)wp, &pt);
+        ClientToScreen(hDlg, &pt);
+        g_dropScreenPt = pt;
+        g_dropFromPage = true;
+        return SendMessageW(GetParent(hDlg), msg, wp, lp);
+    }
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLORDLG:
     case WM_CTLCOLORBTN: {
@@ -286,13 +297,18 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_ui.curPage == 0 || g_ui.curPage == 1) {
             HWND page = g_ui.hPages[g_ui.curPage];
             // 判断拖放落点是否在目标目录输入框内。
-            POINT pt;
-            DragQueryPoint(drop, &pt);
-            ClientToScreen(page, &pt);
+            POINT screenPt;
+            if (g_dropFromPage) {
+                screenPt = g_dropScreenPt;
+                g_dropFromPage = false;
+            } else {
+                DragQueryPoint(drop, &screenPt);
+                ClientToScreen(hDlg, &screenPt);
+            }
             HWND destEdit = GetDlgItem(page, g_ui.curPage == 0 ? IDC_LINK_DEST : IDC_CLONE_DEST);
             RECT rcEdit;
             GetWindowRect(destEdit, &rcEdit);
-            bool onDest = PtInRect(&rcEdit, pt) != FALSE;
+            bool onDest = PtInRect(&rcEdit, screenPt) != FALSE;
 
             if (onDest) {
                 // 拖到目标目录框：取第一个拖入项，若是文件夹则填入目标目录。
@@ -342,7 +358,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case IDC_LINK_REMOVE: {
             int i = -1;
-            while ((i = ListView_GetNextItem(linkLv, i, LVNI_SELECTED)) != -1)
+            while ((i = ListView_GetNextItem(linkLv, -1, LVNI_SELECTED)) != -1)
                 ListView_DeleteItem(linkLv, i);
             UpdateLinkButtons(hDlg);
             return TRUE;
@@ -382,7 +398,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case IDC_CLONE_REMOVE: {
             int i = -1;
-            while ((i = ListView_GetNextItem(cloneLv, i, LVNI_SELECTED)) != -1)
+            while ((i = ListView_GetNextItem(cloneLv, -1, LVNI_SELECTED)) != -1)
                 ListView_DeleteItem(cloneLv, i);
             UpdateCloneButtons(hDlg);
             return TRUE;

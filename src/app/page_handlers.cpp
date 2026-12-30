@@ -53,6 +53,55 @@ ls::CancelFn MakeCancel() {
     return []() { return g_ui.cancel.load(); };
 }
 
+bool IsPathUnder(const std::wstring& t, const std::wstring& dir) {
+    if (dir.empty() || t.size() < dir.size()) return false;
+    if (_wcsnicmp(t.c_str(), dir.c_str(), dir.size()) != 0) return false;
+    if (t.size() == dir.size()) return true;
+    return t[dir.size()] == L'\\';
+}
+
+// 第 1 页：目标目录不得位于源目录内部（含相等），避免创建指向自身的循环链接。
+// 返回空串表示可以执行。
+std::wstring CheckLinkPlan(const std::vector<std::wstring>& sources,
+                           const std::wstring& dest) {
+    if (dest.empty() || sources.empty()) return std::wstring();
+    if (ls::PathExists(dest) && !ls::IsDirectory(dest))
+        return L"目标位置不是文件夹。";
+    std::wstring destAbs = ls::TrimTrailingSlash(ls::MakeAbsolute(dest));
+    for (auto& s : sources) {
+        if (s.empty() || !ls::PathExists(s) || !ls::IsDirectory(s)) continue;
+        std::wstring anchor = ls::TrimTrailingSlash(ls::MakeAbsolute(s));
+        if (IsPathUnder(destAbs, anchor)) return L"目标目录不能位于源目录内部。";
+    }
+    return std::wstring();
+}
+
+// 检查源与目标是否重叠、源名称是否重复；返回空串表示可以执行。
+std::wstring CheckTreePlan(const std::vector<std::wstring>& sources,
+                           const std::wstring& dest) {
+    if (dest.empty() || sources.empty()) return std::wstring();
+    if (ls::PathExists(dest) && !ls::IsDirectory(dest))
+        return L"目标位置不是文件夹。";
+    std::wstring destAbs = ls::TrimTrailingSlash(ls::MakeAbsolute(dest));
+    std::vector<std::wstring> names;
+    for (auto& s : sources) {
+        if (s.empty()) continue;
+        if (!ls::PathExists(s)) return L"源不存在: " + ls::GetFileName(s);
+        std::wstring anchor = ls::TrimTrailingSlash(ls::MakeAbsolute(s));
+        std::wstring name = ls::GetFileName(anchor);
+        if (name.empty()) return L"不能将分区根目录作为源。";
+        for (auto& n : names) {
+            if (_wcsicmp(n.c_str(), name.c_str()) == 0)
+                return L"源名称重复，无法同时复制到同一目标目录。";
+        }
+        names.push_back(name);
+        std::wstring dst = ls::JoinPath(destAbs, name);
+        if (IsPathUnder(dst, anchor) || IsPathUnder(anchor, dst))
+            return L"目标目录不能与源目录重叠。";
+    }
+    return std::wstring();
+}
+
 // 硬链接克隆前提：所有源与目标位于同一分区，且源所在分区支持硬链接。
 // 返回空串表示满足条件，否则返回不可用原因。
 std::wstring CheckHardlinkClone(const std::vector<std::wstring>& sources,
@@ -147,6 +196,14 @@ void UpdateLinkButtons(HWND hMain) {
     bool junOk = hasDir && !hasFile && hasDest;
     bool hardOk = hasFile && !hasDir && hasDest && allHardOk;
 
+    std::wstring plan = CheckLinkPlan(sources, dest);
+    if (!plan.empty()) {
+        symOk = junOk = hardOk = false;
+    }
+    SetDlgItemTextW(p0, IDC_LINK_HINT,
+                    plan.empty() ? L"添加源并选择目标目录后，对应按钮将自动启用。"
+                                 : plan.c_str());
+
     bool enabled = !g_ui.busy;
     EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_HARD), (hardOk && enabled) ? TRUE : FALSE);
     EnableWindow(GetDlgItem(p0, IDC_LINK_BTN_JUNC), (junOk && enabled) ? TRUE : FALSE);
@@ -165,8 +222,9 @@ void UpdateCloneButtons(HWND hMain) {
 
     bool ready = !g_ui.busy && !sources.empty() && !dest.empty();
     std::wstring hint;
-    if (ready && mode == 0) {
-        hint = CheckHardlinkClone(sources, dest);
+    if (ready) {
+        hint = CheckTreePlan(sources, dest);
+        if (hint.empty() && mode == 0) hint = CheckHardlinkClone(sources, dest);
         if (!hint.empty()) ready = false;
     } else if (!g_ui.busy && (sources.empty() || dest.empty())) {
         hint = L"添加源目录并指定目标目录后可开始执行。";
@@ -190,6 +248,22 @@ void PgLinkRun(HWND hMain, int type) {
         MessageBoxW(hMain, L"请指定目标目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
         return;
     }
+    if (ls::PathExists(dest) && !ls::IsDirectory(dest)) {
+        MessageBoxW(hMain, L"目标位置不是文件夹。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    for (auto& s : sources) {
+        if (!ls::PathExists(s)) {
+            MessageBoxW(hMain, (L"源不存在: " + ls::GetFileName(s)).c_str(), L"LinkShell",
+                        MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+    }
+    std::wstring plan = CheckLinkPlan(sources, dest);
+    if (!plan.empty()) {
+        MessageBoxW(hMain, plan.c_str(), L"LinkShell", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     // 强制自动重命名，避免覆盖或破坏同名文件/文件夹；符号链接优先使用相对路径。
     ls::LinkOptions opt;
     opt.autoRename = true;
@@ -200,6 +274,8 @@ void PgLinkRun(HWND hMain, int type) {
 
     UiLog(L"开始创建链接...");
     StartWorker([sources, dest, type, opt]() -> std::wstring {
+        if (!ls::CreateDirectoryRecursive(dest))
+            return L"无法创建目标目录: " + dest;
         for (auto& src : sources) {
             if (g_ui.cancel.load()) return L"已取消";
             std::wstring dst = ls::JoinPath(dest, ls::GetFileName(src));
@@ -229,6 +305,11 @@ void PgCloneRun(HWND hMain) {
     std::wstring dest = GetEditText(p1, IDC_CLONE_DEST);
     if (dest.empty()) {
         MessageBoxW(hMain, L"请指定目标目录。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    std::wstring plan = CheckTreePlan(sources, dest);
+    if (!plan.empty()) {
+        MessageBoxW(hMain, plan.c_str(), L"LinkShell", MB_OK | MB_ICONINFORMATION);
         return;
     }
     static const wchar_t* modeNames[] = {
@@ -276,7 +357,6 @@ void PgCloneRun(HWND hMain) {
 void PgInspectLoad(HWND hMain) {
     HWND p2 = g_ui.hPages[2];
     std::wstring path = GetEditText(p2, IDC_INSPECT_PATH);
-    if (path.empty()) return;
 
     SetDlgItemTextW(p2, IDC_INSPECT_TYPE, L"-");
     SetDlgItemTextW(p2, IDC_INSPECT_FS, L"-");
@@ -284,6 +364,11 @@ void PgInspectLoad(HWND hMain) {
     SetDlgItemTextW(p2, IDC_INSPECT_STATUS, L"-");
     SetDlgItemTextW(p2, IDC_INSPECT_TARGET, L"");
     LvClear(GetDlgItem(p2, IDC_INSPECT_LIST));
+    EnableWindow(GetDlgItem(p2, IDC_INSPECT_TARGET), FALSE);
+    EnableWindow(GetDlgItem(p2, IDC_INSPECT_BROWSE_TGT), FALSE);
+    EnableWindow(GetDlgItem(p2, IDC_INSPECT_APPLY), FALSE);
+    EnableWindow(GetDlgItem(p2, IDC_INSPECT_OPEN), FALSE);
+    if (path.empty()) return;
 
     if (!ls::PathExists(path)) {
         SetDlgItemTextW(p2, IDC_INSPECT_STATUS, L"路径不存在");
@@ -301,17 +386,27 @@ void PgInspectLoad(HWND hMain) {
         swprintf(ref, 32, L"%lu", info.refCount);
         SetDlgItemTextW(p2, IDC_INSPECT_REFCOUNT, ref);
 
-        // 状态：目标是否存在。
+        // 状态：目标是否存在（相对目标需按链接所在目录解析并规范化）。
         if (info.type == ls::LinkType::Junction || info.type == ls::LinkType::SymlinkFile ||
             info.type == ls::LinkType::SymlinkDir) {
             std::wstring target = info.target;
-            if (info.relative)
-                target = ls::JoinPath(ls::GetParentDir(path), info.target);
+            if (info.relative) {
+                std::wstring linkAbs = ls::TrimTrailingSlash(ls::MakeAbsolute(path));
+                target = ls::MakeAbsolute(ls::JoinPath(ls::GetParentDir(linkAbs), info.target));
+            }
             SetDlgItemTextW(p2, IDC_INSPECT_STATUS,
                             ls::PathExists(target) ? L"正常" : L"目标缺失");
         } else {
             SetDlgItemTextW(p2, IDC_INSPECT_STATUS, L"正常");
         }
+        bool hasTarget = (info.type == ls::LinkType::Junction ||
+                          info.type == ls::LinkType::SymlinkFile ||
+                          info.type == ls::LinkType::SymlinkDir ||
+                          info.type == ls::LinkType::MountPoint);
+        EnableWindow(GetDlgItem(p2, IDC_INSPECT_TARGET), hasTarget ? TRUE : FALSE);
+        EnableWindow(GetDlgItem(p2, IDC_INSPECT_BROWSE_TGT), hasTarget ? TRUE : FALSE);
+        EnableWindow(GetDlgItem(p2, IDC_INSPECT_APPLY), hasTarget ? TRUE : FALSE);
+        EnableWindow(GetDlgItem(p2, IDC_INSPECT_OPEN), hasTarget ? TRUE : FALSE);
     }
     SetDlgItemTextW(p2, IDC_INSPECT_FS, ls::GetFileSystemName(path).c_str());
 
@@ -326,7 +421,7 @@ void PgInspectApply(HWND hMain) {
     HWND p2 = g_ui.hPages[2];
     std::wstring path = GetEditText(p2, IDC_INSPECT_PATH);
     std::wstring target = GetEditText(p2, IDC_INSPECT_TARGET);
-    if (path.empty() || target.empty()) return;
+    if (path.empty()) return;
     ls::OpResult r = ls::ReplaceLinkTarget(path, target);
     if (r.ok) {
         UiLog(L"已修改链接目标。");
@@ -341,9 +436,19 @@ void PgInspectOpen(HWND hMain) {
     std::wstring path = GetEditText(p2, IDC_INSPECT_PATH);
     if (path.empty()) return;
     ls::ReparseInfo info;
-    if (!ls::GetReparseInfo(path, info).ok || info.type == ls::LinkType::None) return;
+    if (!ls::GetReparseInfo(path, info).ok) return;
+    if (info.type != ls::LinkType::Junction && info.type != ls::LinkType::SymlinkFile &&
+        info.type != ls::LinkType::SymlinkDir && info.type != ls::LinkType::MountPoint)
+        return;
     std::wstring target = info.target;
-    if (info.relative) target = ls::JoinPath(ls::GetParentDir(path), info.target);
+    if (info.relative) {
+        std::wstring linkAbs = ls::TrimTrailingSlash(ls::MakeAbsolute(path));
+        target = ls::MakeAbsolute(ls::JoinPath(ls::GetParentDir(linkAbs), info.target));
+    }
+    if (!ls::PathExists(target)) {
+        MessageBoxW(hMain, L"链接目标不存在。", L"LinkShell", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     ShellExecuteW(hMain, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 

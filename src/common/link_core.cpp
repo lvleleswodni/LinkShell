@@ -54,6 +54,16 @@ std::wstring FromNtPath(const std::wstring& nt) {
     return nt;
 }
 
+// 判断是否为绝对路径（盘符、UNC 或根相对路径）。
+bool IsAbsoluteFsPath(const std::wstring& p) {
+    if (p.size() >= 2 && p[1] == L':') {
+        wchar_t c = p[0];
+        if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z')) return true;
+    }
+    if (p.size() >= 1 && (p[0] == L'\\' || p[0] == L'/')) return true;
+    return false;
+}
+
 // 尝试在当前进程中启用 SeCreateSymbolicLinkPrivilege（令牌具备该特权时）。
 bool EnableSymbolicLinkPrivilege() {
     HANDLE tok = nullptr;
@@ -173,14 +183,9 @@ LinkType ProbeLinkType(const std::wstring& path) {
         return LinkType::Junction;
     }
     case IO_REPARSE_TAG_SYMLINK: {
-        auto& s = rdb->SymbolicLinkReparseBuffer;
-        // 目标是否为目录：通过路径本身属性判断。
-        std::wstring sub(s.PathBuffer + s.SubstituteNameOffset / sizeof(wchar_t),
-                         s.SubstituteNameLength / sizeof(wchar_t));
-        bool rel = (s.Flags & SYMLINK_FLAG_RELATIVE) != 0;
-        std::wstring target = rel ? MakeAbsolute(JoinPath(GetParentDir(path), sub))
-                                  : FromNtPath(sub);
-        return IsDirectory(target) ? LinkType::SymlinkDir : LinkType::SymlinkFile;
+        // 符号链接类型由链接本身的目录属性决定，目标缺失时也不能误判为文件链接。
+        return (attr & FILE_ATTRIBUTE_DIRECTORY) ? LinkType::SymlinkDir
+                                                 : LinkType::SymlinkFile;
     }
     default:
         return LinkType::None;
@@ -199,6 +204,8 @@ OpResult GetReparseInfo(const std::wstring& path, ReparseInfo& out) {
         if (!isDir) {
             out.refCount = GetHardlinkRefCount(path);
             out.type = out.refCount > 1 ? LinkType::Hardlink : LinkType::None;
+        } else {
+            out.refCount = 1;
         }
         return OpResult::Success();
     }
@@ -242,12 +249,8 @@ OpResult GetReparseInfo(const std::wstring& path, ReparseInfo& out) {
                          s.SubstituteNameLength / sizeof(wchar_t));
         out.relative = (s.Flags & SYMLINK_FLAG_RELATIVE) != 0;
         out.target = out.relative ? sub : FromNtPath(sub);
-        {
-            std::wstring resolved = out.relative
-                                        ? MakeAbsolute(JoinPath(GetParentDir(path), out.target))
-                                        : out.target;
-            out.type = IsDirectory(resolved) ? LinkType::SymlinkDir : LinkType::SymlinkFile;
-        }
+        // 符号链接类型由链接本身的目录属性决定，目标缺失时也保持类型正确。
+        out.type = isDir ? LinkType::SymlinkDir : LinkType::SymlinkFile;
         std::wstring print(s.PathBuffer + s.PrintNameOffset / sizeof(wchar_t),
                            s.PrintNameLength / sizeof(wchar_t));
         out.printName = print;
@@ -273,16 +276,19 @@ OpResult CreateHardlink(const std::wstring& src, const std::wstring& dst,
 
 OpResult CreateJunction(const std::wstring& srcDir, const std::wstring& dstDir,
                         const LinkOptions& opt) {
-    if (!IsDirectory(srcDir)) return OpResult::Fail(L"目录联接源必须是目录");
-    std::wstring target = dstDir;
-    if (PathExists(target) && opt.autoRename) target = AutoRename(dstDir, L"目录链接");
+    // 目录联接的重解析点目标必须是绝对路径，相对路径需先按当前目录解析。
+    std::wstring srcAbs = TrimTrailingSlash(MakeAbsolute(srcDir));
+    if (!IsDirectory(srcAbs)) return OpResult::Fail(L"目录联接源必须是目录");
+    std::wstring dstAbs = TrimTrailingSlash(MakeAbsolute(dstDir));
+    std::wstring target = dstAbs;
+    if (PathExists(target) && opt.autoRename) target = AutoRename(dstAbs, L"目录链接");
 
     if (!CreateDirectoryW(ToLongPath(target).c_str(), nullptr)) {
         DWORD err = GetLastError();
         if (err != ERROR_ALREADY_EXISTS)
             return OpResult::Fail(L"创建联接目录失败", err);
     }
-    return SetMountPointReparse(target, srcDir, false, false);
+    return SetMountPointReparse(target, srcAbs, false, false);
 }
 
 OpResult CreateSymlink(const std::wstring& src, const std::wstring& dst,
@@ -356,11 +362,16 @@ OpResult ReplaceLinkTarget(const std::wstring& existingLink, const std::wstring&
     }
 
     bool isSymlink = (info.type == LinkType::SymlinkFile || info.type == LinkType::SymlinkDir);
-    std::wstring linkTarget = newTarget;
-    if (isSymlink && info.relative) {
-        linkTarget = MakeRelativePath(GetParentDir(existingLink), newTarget);
-    }
-    return SetMountPointReparse(existingLink, linkTarget, isSymlink, info.relative);
+    if (newTarget.empty()) return OpResult::Fail(L"目标路径不能为空");
+    std::wstring linkAbs = TrimTrailingSlash(MakeAbsolute(existingLink));
+    std::wstring parent = GetParentDir(linkAbs);
+    // 界面/命令行输入的相对目标按链接所在目录解析，而不是按进程当前目录解析。
+    std::wstring resolved = newTarget;
+    if (!IsAbsoluteFsPath(resolved)) resolved = JoinPath(parent, resolved);
+    resolved = TrimTrailingSlash(MakeAbsolute(resolved));
+    std::wstring linkTarget = resolved;
+    if (isSymlink && info.relative) linkTarget = MakeRelativePath(parent, resolved);
+    return SetMountPointReparse(linkAbs, linkTarget, isSymlink, info.relative);
 }
 
 OpResult CopyReparsePoint(const std::wstring& srcLink, const std::wstring& dst,
@@ -378,8 +389,15 @@ OpResult CopyReparsePoint(const std::wstring& srcLink, const std::wstring& dst,
     case LinkType::Junction:
         return CreateJunction(info.target, target, opt);
     case LinkType::SymlinkFile:
-    case LinkType::SymlinkDir:
-        return CreateSymlink(info.target, target, info.relative, opt);
+    case LinkType::SymlinkDir: {
+        // 相对链接保存的是相对源链接父目录的路径；复制后需按该目录解析出原目标。
+        std::wstring linkTarget = info.target;
+        if (info.relative) {
+            std::wstring srcAbs = TrimTrailingSlash(MakeAbsolute(srcLink));
+            linkTarget = MakeAbsolute(JoinPath(GetParentDir(srcAbs), info.target));
+        }
+        return CreateSymlink(linkTarget, target, info.relative, opt);
+    }
     case LinkType::MountPoint:
         return CreateMountPoint(info.target, target, opt);
     default:
@@ -396,10 +414,30 @@ OpResult EnumHardlinks(const std::wstring& file, std::vector<std::wstring>& sibl
     if (h == INVALID_HANDLE_VALUE)
         return OpResult::Fail(L"枚举硬链接失败");
 
-    siblings.push_back(ToDisplayPath(buf));
+    // FindFirstFileNameW 返回的是卷内相对路径（如 \1\linkshell\... 或 \Device\...），
+    // 显示前需还原为带盘符的完整路径。
+    std::wstring abs = TrimTrailingSlash(MakeAbsolute(file));
+    auto displayLinkPath = [&](const wchar_t* raw) -> std::wstring {
+        std::wstring p = ToDisplayPath(raw);
+        if (abs.size() < 2 || abs[1] != L':') return p;
+        std::wstring drive = abs.substr(0, 2);
+        wchar_t dev[MAX_PATH + 1] = {0};
+        if (QueryDosDeviceW(drive.c_str(), dev, MAX_PATH)) {
+            std::wstring d = dev;
+            if (!d.empty() && p.size() >= d.size() &&
+                _wcsnicmp(p.c_str(), d.c_str(), d.size()) == 0)
+                return drive + p.substr(d.size());
+        }
+        if (!p.empty() && p[0] == L'\\' && (p.size() < 2 || p[1] != L'\\') &&
+            p.compare(0, 8, L"\\Device\\") != 0)
+            return drive + p;
+        return p;
+    };
+
+    siblings.push_back(displayLinkPath(buf));
     len = MAX_PATH * 4;
     while (FindNextFileNameW(h, &len, buf)) {
-        siblings.push_back(ToDisplayPath(buf));
+        siblings.push_back(displayLinkPath(buf));
         len = MAX_PATH * 4;
     }
     FindClose(h);

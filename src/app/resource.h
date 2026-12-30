@@ -31,6 +31,7 @@
 #define IDC_LINK_BTN_HARD   1120
 #define IDC_LINK_BTN_JUNC   1121
 #define IDC_LINK_BTN_SYM    1122
+#define IDC_LINK_HINT       1123
 
 // —— 第 2 页：克隆与智能同步 ——
 #define IDC_CLONE_LIST      1201

@@ -391,6 +391,21 @@ int RunCli(int argc, wchar_t** argv) {
         CliPrintLine(L"错误: " + r.error);
         return 1;
     };
+    auto hasUnknownOpt = [&](bool allowAbs) {
+        for (auto& a : args) {
+            if (a.compare(0, 2, L"--") == 0 && !(allowAbs && a == L"--abs")) {
+                CliPrintLine(L"错误: 未知选项: " + a);
+                return true;
+            }
+        }
+        return false;
+    };
+    if (cmd == L"--hardlink" || cmd == L"--junction" || cmd == L"--mount" ||
+        cmd == L"--replace" || cmd == L"--copy-link" || cmd == L"--enum" ||
+        cmd == L"--info" || cmd == L"--probefs") {
+        if (hasUnknownOpt(false)) return 1;
+    }
+    if (cmd == L"--symlink" && hasUnknownOpt(true)) return 1;
 
     if (cmd == L"--hardlink") {
         if (args.size() < 2) { CliPrintLine(L"用法: --hardlink <源> <目标>"); return 1; }
@@ -460,7 +475,10 @@ int RunCli(int argc, wchar_t** argv) {
             else if (a == L"--splice") opt.outerPolicy = ls::OuterPolicy::Splice;
             else if (a == L"--backup") opt.backupMode = true;
             else if (a == L"--ads") opt.copyAds = true;
-            else positional.push_back(a);
+            else if (a.compare(0, 2, L"--") == 0) {
+                CliPrintLine(L"错误: 未知选项: " + a);
+                return 1;
+            } else positional.push_back(a);
         }
         // 最后一个位置参数为目标目录，其余为源；选项可出现在任意位置。
         if (positional.size() < 2) {
