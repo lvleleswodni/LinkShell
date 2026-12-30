@@ -32,8 +32,6 @@
 #define IDC_LINK_DEST       1107
 #define IDC_LINK_BROWSE     1108
 #define IDC_LINK_NAME       1109
-#define IDC_LINK_AUTORENAME 1116
-#define IDC_LINK_RELATIVE   1117
 #define IDC_LINK_RUN        1118
 #define IDC_LINK_BTN_HARD   1120
 #define IDC_LINK_BTN_JUNC   1121
@@ -55,7 +53,6 @@
 #define IDC_CLONE_OUTER     1213
 #define IDC_CLONE_BACKUP    1214
 #define IDC_CLONE_ADS       1215
-#define IDC_CLONE_RELATIVE  1216
 #define IDC_CLONE_RUN       1217
 #define IDC_CLONE_MODE      1218
 

@@ -74,6 +74,14 @@ void LvClear(HWND lv) {
 }
 
 void LvAdd(HWND lv, const std::wstring& col1, const std::wstring& col2) {
+    // 同一路径只添加一次，重复添加时合并（忽略大小写与结尾反斜杠）。
+    std::wstring norm = ls::TrimTrailingSlash(col1);
+    int count = ListView_GetItemCount(lv);
+    for (int i = 0; i < count; ++i) {
+        wchar_t buf[4096] = {0};
+        ListView_GetItemText(lv, i, 0, buf, 4096);
+        if (_wcsicmp(ls::TrimTrailingSlash(buf).c_str(), norm.c_str()) == 0) return;
+    }
     LVITEMW item;
     item.mask = LVIF_TEXT;
     item.iItem = ListView_GetItemCount(lv);

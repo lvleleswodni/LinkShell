@@ -64,21 +64,17 @@ void InitPageControls(HWND hMain) {
     // 列表列。
     HWND lv0 = GetDlgItem(p0, IDC_LINK_LIST);
     ListView_SetExtendedListViewStyle(lv0, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-    LvAddCol(lv0, L"路径", 340, 0);
-    LvAddCol(lv0, L"类型", 80, 1);
+    LvAddCol(lv0, L"路径", 160, 0);
+    LvAddCol(lv0, L"类型", 50, 1);
 
     HWND lv1 = GetDlgItem(p1, IDC_CLONE_LIST);
     ListView_SetExtendedListViewStyle(lv1, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-    LvAddCol(lv1, L"路径", 340, 0);
-    LvAddCol(lv1, L"类型", 80, 1);
+    LvAddCol(lv1, L"路径", 160, 0);
+    LvAddCol(lv1, L"类型", 50, 1);
 
     HWND lv2 = GetDlgItem(p2, IDC_INSPECT_LIST);
     ListView_SetExtendedListViewStyle(lv2, LVS_EX_FULLROWSELECT);
-    LvAddCol(lv2, L"硬链接兄弟路径", 410, 0);
-
-    // 第 1 页。
-    CheckDlgButton(p0, IDC_LINK_AUTORENAME, BST_CHECKED);
-    CheckDlgButton(p0, IDC_LINK_RELATIVE, BST_CHECKED);
+    LvAddCol(lv2, L"硬链接兄弟路径", 300, 0);
 
     // 第 2 页模式组合框。
     static const wchar_t* modes[] = {
@@ -88,7 +84,6 @@ void InitPageControls(HWND hMain) {
     static const wchar_t* outers[] = {L"展开 (Unroll)", L"裁剪 (Crop)", L"拼接 (Splice)"};
     FillCombo(GetDlgItem(p1, IDC_CLONE_OUTER), outers, 3, 0);
     CheckDlgButton(p1, IDC_CLONE_ADS, BST_CHECKED);
-    CheckDlgButton(p1, IDC_CLONE_RELATIVE, BST_CHECKED);
 
     // 第 4 页。
     SetDlgItemTextW(p3, IDC_SET_INSTALLDIR, ls::Config::GetInstallDir().c_str());
@@ -145,11 +140,10 @@ void PgLinkRun(HWND hMain, int type) {
         return;
     }
     std::wstring name = GetEditText(p0, IDC_LINK_NAME);
-    bool autoRename = IsDlgButtonChecked(p0, IDC_LINK_AUTORENAME) == BST_CHECKED;
-    bool relative = IsDlgButtonChecked(p0, IDC_LINK_RELATIVE) == BST_CHECKED;
+    // 强制自动重命名，避免覆盖或破坏同名文件/文件夹；符号链接优先使用相对路径。
     ls::LinkOptions opt;
-    opt.autoRename = autoRename;
-    opt.relativeSymlink = relative;
+    opt.autoRename = true;
+    opt.relativeSymlink = true;
 
     UiLog(L"开始创建链接...");
     StartWorker([sources, dest, name, type, opt]() -> std::wstring {
@@ -199,7 +193,7 @@ void PgCloneRun(HWND hMain) {
                                                   : ls::OuterPolicy::Unroll);
     opt.backupMode = IsDlgButtonChecked(p1, IDC_CLONE_BACKUP) == BST_CHECKED;
     opt.copyAds = IsDlgButtonChecked(p1, IDC_CLONE_ADS) == BST_CHECKED;
-    opt.relativeSymlink = IsDlgButtonChecked(p1, IDC_CLONE_RELATIVE) == BST_CHECKED;
+    opt.relativeSymlink = true;
 
     UiLog(L"开始执行...");
     StartWorker([sources, dest, mode, opt, hMain]() mutable -> std::wstring {
